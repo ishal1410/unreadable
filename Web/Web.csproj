@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <!-- The tool that writes the calls asks for it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- GitHub Pages compresses by itself. -->
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Rules\Rules.csproj" />
+  </ItemGroup>
+
+</Project>

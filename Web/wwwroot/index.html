@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>UNREADABLE</title>
+  <!-- Without this line the browser asks for favicon.ico, and online that lies outside the page's own folder. -->
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <h1>UNREADABLE</h1>
+  <p>It is still being built. So far this page only shows the eight numbers that it gets from C#.</p>
+  <pre>Waiting for C#.</pre>
+  <script type="module">
+    if (new URLSearchParams(location.search).has('check')) {
+      const { runChecks } = await import('./check.js');
+      await runChecks();
+    } else {
+      const { ready } = await import('./rules.js');
+      document.querySelector('pre').textContent = JSON.stringify(await ready(), null, 2);
+    }
+  </script>
+</body>
+</html>
