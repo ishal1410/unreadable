@@ -2,7 +2,7 @@
 
 A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, and a camera on three legs learns how you move. It takes its picture where it expects you to be 0.9 seconds later. Stay blurry.
 
-**It is still being built, so there is nothing to play yet.** So far this repo holds a page that gets eight numbers from C#, a test that reads forty recorded runs, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
+**It is still being built, so there is nothing to play yet.** So far [the page](https://ishal1410.github.io/unreadable/) only shows eight numbers that it gets from C#. Open it once, and after that it works without a network too. The repo also holds a test that reads forty recorded runs, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
 The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 

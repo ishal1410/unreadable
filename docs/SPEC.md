@@ -193,7 +193,7 @@ Every part brings its own checks. `proof` only adds what needs hours or a second
 | Page | One canvas, HTML for the buttons and the staff page, plain JavaScript modules | They need no framework, no npm and no build step of their own |
 | Two windows | `BroadcastChannel` ([channel]) | It needs the same browser and the same address, but no network. The player's window decides. The line's window plays the same keys through its own copy of the rules |
 | Memory | `localStorage`, one entry for each day | It stays on the PC |
-| Offline | Microsoft's service worker file (MIT) with one change: it works out its base from its own address | The same build then runs on GitHub, on a stand and in a test. Not tried yet |
+| Offline | Microsoft's service worker file (MIT) with one change: it works out its base from its own address | The same build then runs on GitHub, on a stand and in a test. It does so since session 03 |
 | Tests | xUnit for C#, the page's own `?check` for the rest | The runs show in Rider's test window |
 | Home | GitHub Pages. A push only tests. The page is published by hand, through GitHub Actions on `ubuntu-24.04` | Link, film and log show one build, and no stray push changes the page after January 12. That machine has .NET 10.0.404 and Chrome ([runner]) |
 | Browsers | The current Chrome, Edge, Firefox and Safari. A stand uses Chrome | |
@@ -209,7 +209,7 @@ The settings all projects share are in `Directory.Build.props`. `Web` also needs
 | What he expects and what he learns | Pictures, motion, sound, the words during a run |
 | The last word, the habits, the card's sentences | What comes after what, the day's list, the two windows, the staff page |
 
-**The six calls** are the only border between the two. They are not tried in a browser yet.
+**The six calls** are the only border between the two. So far only the first one exists.
 
 | Call | Gives back |
 |---|---|
@@ -315,7 +315,7 @@ People and machines will read this repo. The prototype is written as tightly as 
 | Eight hours | See below | On the PC of the film | Once, and again after a fault |
 
 - **How many tests are enough?** A check counts once it has noticed a fault that was put in on purpose. The forty runs noticed 73 of 73 in the prototype's rules, and the page's own tests 19 of 19.
-- **The browser tests need no package.** GitHub's machine has Chrome. Whether Chrome waits there for the result of `?check` is not tried. If it doesn't, `?check` is opened by hand before each release.
+- **The browser tests need no package.** GitHub's machine has Chrome, and the workflow waits there for the result of `?check`.
 - **Nothing red goes online,** and nothing goes online by itself.
 
 **How to read `Tests/golden.json`.** The players are robots with invented habits. Each of the forty runs has five entries:
@@ -407,7 +407,7 @@ What stands in quotation marks comes from the contest's [rules] and [specifics],
 
 | Question | What settles it | What hangs on it |
 |---|---|---|
-| Does C# build and run in a browser here, does Rider stop in it, does it work offline, and how big is it? | Part `start` | Everything. The ways back are .NET 9 or Microsoft's own installer |
+| Does Rider stop in the C# and the JavaScript of a running page? The rest of what part `start` had to settle is answered: C# runs in the browser, on the link and without a network, and a first visit loads 1.71 MB | A breakpoint, set by hand in Rider | Little. The rules can be debugged as tests |
 | Do the forty runs give the same numbers in the browser? | `?check` | Part `rules` |
 | Is C# in the browser quick enough? In JavaScript a whole run takes 1.2 ms in the middle case (prototype). Even fifty times slower, joining late would take 60 ms | A timer in the published page | S7, S16 |
 | How much memory do two windows take, and does it grow? | The eight hours | M2, M5 |
