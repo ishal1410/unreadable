@@ -2,21 +2,204 @@ using System.Text.Json;
 
 namespace Unreadable;
 
-/// <summary>Forty runs, recorded before this repo began. The rules in C# have to play them the same.</summary>
+/// <summary>
+/// Forty runs, recorded before this repo began. The rules in C# have to play them the same, number by number.
+/// Runs count from 0 as in the file, shots and steps from 1.
+/// </summary>
 public class GoldenTests
 {
+    private static readonly Recorded[] Golden = JsonSerializer.Deserialize<Recorded[]>(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "golden.json")), JsonSerializerOptions.Web)!;
+
+    /// <summary>What the file calls the reports of a step.</summary>
+    private static readonly Dictionary<string, Happened> Reports = new()
+    {
+        ["flash"] = Happened.Warning,
+        ["hit"] = Happened.InPicture,
+        ["dodge"] = Happened.NotInPicture,
+        ["click"] = Happened.NoPicture,
+        ["over"] = Happened.Over
+    };
+
+    /// <summary>The 13 values of a recorded shot, in the order of the file.</summary>
+    private static readonly (string Name, Func<Shot, object> Of)[] Values =
+    [
+        ("time", shot => shot.Time),
+        ("moving", shot => shot.Moving),
+        ("guess", shot => shot.Guess),
+        ("sure", shot => shot.Sure),
+        ("chance for on", shot => shot.Chances[0]),
+        ("chance for stop", shot => shot.Chances[1]),
+        ("chance for back", shot => shot.Chances[2]),
+        ("middle of the photo", shot => shot.Aim),
+        ("end", shot => shot.End),
+        ("place", shot => shot.Where),
+        ("deed", shot => shot.Did),
+        ("hit", shot => shot.Hit),
+        ("points", shot => shot.Points)
+    ];
+
+    /// <summary>So many of them he knows when he warns. The others come with the shot.</summary>
+    private const int KnownAtWarning = 8;
+
+    private static readonly Lazy<int> ShotsThatFit =
+        new(() => Enumerable.Range(0, Golden.Length).Sum(number => Play(number).Fitting));
+
+    public static TheoryData<int, string> Runs()
+    {
+        var runs = new TheoryData<int, string>();
+        for (var number = 0; number < Golden.Length; number++) runs.Add(number, Golden[number].Who);
+        return runs;
+    }
+
     [Fact(DisplayName = "The file holds forty runs with 33 shots each and a card")]
     public void FileHoldsFortyRuns()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "golden.json");
-        using var golden = JsonDocument.Parse(File.ReadAllText(path));
-        var runs = golden.RootElement.EnumerateArray().ToList();
-
-        Assert.Equal(40, runs.Count);
-        Assert.All(runs, run =>
+        Assert.Equal(40, Golden.Length);
+        Assert.All(Golden, run =>
         {
-            Assert.Equal(33, run.GetProperty("beats").GetArrayLength());
-            Assert.Equal(JsonValueKind.String, run.GetProperty("card").GetProperty("word").ValueKind);
+            Assert.Equal(33, run.Beats.Length);
+            Assert.Equal(JsonValueKind.String, run.Card.GetProperty("word").ValueKind);
         });
     }
+
+    [Theory(DisplayName = "Comes out as recorded")]
+    [MemberData(nameof(Runs))]
+    public void ComesOutAsRecorded(int number, string who)
+    {
+        var differences = Play(number).Differences;
+        if (differences.Count == 0) return;
+
+        Assert.Fail($"run {number} ({who}), {differences[0]}\n{ShotsThatFit.Value:N0} of the 1,320 shots fit");
+    }
+
+    [Fact(DisplayName = "The legs run at full speed after 60 steps to the right")]
+    public void LegsRun()
+    {
+        var run = Walk(new Run(), (60, 1));
+
+        Assert.Equal(1018.277778, run.X, 6);
+        Assert.Equal(440, run.Speed, 6);
+    }
+
+    [Fact(DisplayName = "The legs have turned round after 6 steps to the left")]
+    public void LegsTurnRound()
+    {
+        var before = Walk(new Run(), (60, 1));
+        var run = Walk(new Run(), (60, 1), (6, -1));
+
+        Assert.Equal(-440, run.Speed, 6);
+        Assert.Equal(11.666667, before.X - run.X, 6);
+    }
+
+    [Fact(DisplayName = "The legs stand 25 steps after the key is let go")]
+    public void LegsStand()
+    {
+        var before = Walk(new Run(), (60, 1));
+        var run = Walk(new Run(), (60, 1), (25, 0));
+
+        Assert.Equal(0, run.Speed);
+        Assert.Equal(42.166667, run.X - before.X, 6);
+    }
+
+    [Fact(DisplayName = "The legs already run before 0, but he waits for 0.8 on the run's clock")]
+    public void StartsBeforeZero()
+    {
+        var run = Walk(new Run(startsAt: -1), (120, 1));
+        Assert.Equal(1238.277778, run.X, 6);
+        Assert.Null(run.Latest);
+
+        Walk(run, (100, 1));
+        Assert.NotNull(run.Latest);
+        Assert.Equal(0.8, run.Latest.Time, 0.01);
+    }
+
+    [Fact(DisplayName = "An open warning says nothing yet about its shot, and then it is the last of the shots")]
+    public void WarningBecomesShot()
+    {
+        var run = Walk(new Run(), (205, 1));
+        var open = run.Latest;
+        Assert.NotNull(open);
+        Assert.Empty(run.Shots);
+        Assert.Equal((0.0, 0.0, Place.On, Deed.On), (open.End, open.Far, open.Where, open.Did));
+        Assert.Equal((false, false, 0), (open.Late, open.Hit, open.Points));
+
+        run.Step(1);
+        Assert.Same(open, run.Latest);
+        Assert.Same(open, Assert.Single(run.Shots));
+        Assert.Equal(run.X, open.End);
+    }
+
+    [Fact(DisplayName = "After the end a step reports nothing and changes nothing")]
+    public void StaysOver()
+    {
+        var run = Walk(new Run(), (10_000, 0));
+        Assert.True(run.Over);
+
+        var before = (run.Time, run.X, run.Speed, run.Direction, run.Points, run.Shots.Count);
+        Assert.Equal(Happened.Nothing, run.Step(1));
+        Assert.Equal(before, (run.Time, run.X, run.Speed, run.Direction, run.Points, run.Shots.Count));
+    }
+
+    private static Run Walk(Run run, params (int Steps, int Key)[] hands)
+    {
+        foreach (var (steps, key) in hands)
+        {
+            for (var step = 0; step < steps; step++) run.Step(key);
+        }
+        return run;
+    }
+
+    /// <summary>Plays the keys of a run again: what differs, in the order it happens, and how many shots fit.</summary>
+    private static (List<string> Differences, int Fitting) Play(int number)
+    {
+        var recorded = Golden[number];
+        var keys = recorded.Keys.ToDictionary(change => change[0], change => change[1]);
+        var said = recorded.Said.ToDictionary(report => report[0].GetInt32(), report => Reports[$"{report[1]}"]);
+        var differences = new List<string>();
+        var run = new Run();
+        var key = 0;
+
+        for (var step = 1; step <= said.Keys.Max(); step++)
+        {
+            key = keys.GetValueOrDefault(step, key);
+            var happened = run.Step(key);
+
+            // What he knows at the warning is compared right there. Worked out afterwards it would be no guess.
+            differences.AddRange(happened switch
+            {
+                Happened.Nothing or Happened.Over => [],
+                Happened.Warning => Compare(run.Latest!, run.Shots.Count, KnownAtWarning),
+                _ => Compare(run.Shots[^1], run.Shots.Count - 1, Values.Length)
+            });
+
+            var expected = said.GetValueOrDefault(step);
+            if (happened != expected) differences.Add($"step {step}: {happened} instead of {expected}");
+        }
+
+        var score = recorded.Card.GetProperty("score").GetInt32();
+        if (run.Points != score) differences.Add($"points in all: {run.Points} instead of {score}");
+        return (differences, run.Shots.Where((shot, index) => !Compare(shot, index, Values.Length).Any()).Count());
+
+        IEnumerable<string> Compare(Shot shot, int index, int known)
+        {
+            // A shot too many has nothing to be compared with. Its report gives it away.
+            var beat = recorded.Beats.ElementAtOrDefault(index) ?? [];
+            foreach (var ((name, value), expected) in Values.Zip(beat).Take(known))
+            {
+                var came = Text(value(shot));
+                if (came != $"{expected}") yield return $"shot {index + 1}, {name}: {came} instead of {expected}";
+            }
+        }
+    }
+
+    /// <summary>As the file has it: names in small letters, numbers with six decimals and a half going up.</summary>
+    private static string Text(object value) => value switch
+    {
+        double number => $"{Math.Floor(number * 1e6 + 0.5) / 1e6:0.######}",
+        Enum name => name.ToString().ToLowerInvariant(),
+        _ => $"{value}"
+    };
+
+    private record Recorded(string Who, int[][] Keys, JsonElement[][] Said, JsonElement[][] Beats, JsonElement Card);
 }
