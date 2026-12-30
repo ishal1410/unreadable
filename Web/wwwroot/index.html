@@ -11,13 +11,42 @@
   <h1>UNREADABLE</h1>
   <p>It is still being built. So far this page only shows the eight numbers that it gets from C#.</p>
   <pre>Waiting for C#.</pre>
+  <p id="offline"></p>
   <script type="module">
+    const offline = document.querySelector('#offline');
+
     if (new URLSearchParams(location.search).has('check')) {
       const { runChecks } = await import('./check.js');
       await runChecks();
     } else {
       const { ready } = await import('./rules.js');
       document.querySelector('pre').textContent = JSON.stringify(await ready(), null, 2);
+    }
+
+    const build = await buildNumber();
+    window.game = { build };
+    offline.textContent = `Build ${build}. Not yet ready without a network.`;
+
+    // Not earlier, because the service worker loads every file once more and would slow down the first visit.
+    if (navigator.serviceWorker) {
+      await navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' });
+      await navigator.serviceWorker.ready;
+      if (await storedBuild()) offline.textContent = `Build ${build}. Ready without a network.`;
+    }
+
+    /** The first seven characters of the commit. On the development server .NET makes up a number. */
+    async function buildNumber() {
+      const stored = navigator.serviceWorker?.controller && await storedBuild();
+      if (stored) return stored;
+      await import('./service-worker-assets.js');
+      return self.assetsManifest.version;
+    }
+
+    /** The service worker names its store after the build. With two stores the older one is still in use. */
+    async function storedBuild() {
+      const prefix = 'offline-cache-';
+      const store = (await caches.keys()).find(name => name.startsWith(prefix));
+      return store?.slice(prefix.length);
     }
   </script>
 </body>

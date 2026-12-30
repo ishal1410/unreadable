@@ -46,9 +46,9 @@ dotnet format --verify-no-changes       # prints nothing
 dotnet run --project Web                # the page while working on it, once there is a Web
 ```
 
-**What `?check` is for.** `dotnet test` only knows the C# side. With `?check` at the end of its address the page tests itself. It writes each check with its result on the page, and the sum into the title: `OK 3 of 3` or `FAILED 1 of 3: <names>`. That covers what no C# test can see, such as the same forty runs in the browser, what a screen draws, and whether the offline copy is complete. It comes with the page.
+**What `?check` is for.** `dotnet test` only knows the C# side. With `?check` at the end of its address the page tests itself. It writes each check with its result on the page, and the sum into the title: `OK 3 of 3` or `FAILED 1 of 3: <names>`. A check that can't look is counted apart: `OK 1 of 3, 2 not checked`. That is normal on the development server and not enough for a release. `?check` covers what no C# test can see, such as the same forty runs in the browser, what a screen draws, and whether the offline copy is complete. It comes with the page.
 
-**Nothing red goes online.** The tests are green before a commit, and `?check` is green before a release. A check counts once it has noticed a fault that was put in on purpose.
+**Nothing red goes online.** The tests are green before a commit, and `?check` is green before a release. A check counts once it has noticed a fault that was put in on purpose. Only `gh workflow run pages.yml` puts the page online, after GitHub has tested it once more. A push only tests.
 
 ## Code
 

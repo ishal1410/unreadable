@@ -13,18 +13,58 @@ const checks = {
       pause: 1.2,
     });
   },
+
+  async 'Every file of the offline list is there and is the right one'() {
+    const list = await offlineList();
+    if (!list) return noList;
+    const wrong = [];
+    await Promise.all(list.map(async ({ url, hash }) => {
+      try {
+        // The service worker doesn't know an address with ?check, so this file comes from the network. Its store may
+        // hold an older build. The browser itself refuses a file with another fingerprint.
+        await fetch(`${url}?check`, { integrity: hash, cache: 'no-cache' });
+      } catch {
+        wrong.push(url);
+      }
+    }));
+    if (wrong.length) throw new Error(`Missing or different: ${wrong.join(', ')}`);
+  },
+
+  // The last one, so that it sees what the others have asked for.
+  async 'The page asks only for its own files'() {
+    if (!await offlineList()) return noList;
+    const own = new URL('./', location).href;
+    const strange = performance.getEntriesByType('resource').filter(({ name }) => !name.startsWith(own));
+    if (strange.length) throw new Error(strange.map(({ name }) => name).join(', '));
+  },
 };
 
-/** The sum goes into the title, because a script outside the page can read that. */
+const noList = 'not published, or no network';
+
+/** All files of the page, as the build has written them down. The service worker never stores the list itself. */
+async function offlineList() {
+  try {
+    const script = await (await fetch('service-worker-assets.js', { cache: 'no-store' })).text();
+    const { version, assets } = JSON.parse(script.slice(script.indexOf('{'), script.lastIndexOf('}') + 1));
+    // The development server has a list too, but it is wrong after every edit. Only a published page names a commit.
+    return /^[0-9a-f]{7}$/.test(version) ? assets : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A check that can't look gives back the reason. The sum goes into the title, where a script outside can read it. */
 export async function runChecks() {
   const list = document.createElement('ol');
   document.body.replaceChildren(list);
   const failed = [];
+  let skipped = 0;
   for (const [name, check] of Object.entries(checks)) {
     const line = document.createElement('li');
     try {
-      await check();
-      line.textContent = `OK: ${name}`;
+      const reason = await check();
+      if (reason) skipped++;
+      line.textContent = reason ? `not checked: ${reason}. ${name}` : `OK: ${name}`;
     } catch (error) {
       failed.push(name);
       line.textContent = `FAILED: ${name}. ${error.message}`;
@@ -34,7 +74,7 @@ export async function runChecks() {
   const all = Object.keys(checks).length;
   document.title = failed.length
     ? `FAILED ${failed.length} of ${all}: ${failed.join(', ')}`
-    : `OK ${all} of ${all}`;
+    : `OK ${all - skipped} of ${all}${skipped ? `, ${skipped} not checked` : ''}`;
 }
 
 function same(got, wanted) {

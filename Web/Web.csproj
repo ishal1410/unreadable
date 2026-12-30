@@ -5,7 +5,14 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- GitHub Pages compresses by itself. -->
     <CompressionEnabled>false</CompressionEnabled>
+    <!-- The build writes this list of all files. What it names is what the service worker stores. -->
+    <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- While working on the page the first one is served, and it stores nothing. Online it is the second one. -->
+    <ServiceWorker Include="wwwroot\service-worker.js" PublishedContent="wwwroot\service-worker.published.js" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Rules\Rules.csproj" />

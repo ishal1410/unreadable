@@ -6,6 +6,8 @@ A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, a
 
 The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
+Two files are Microsoft's: the service worker, which keeps the page for play without a network, and its stand-in for development. They come from the .NET project template, with one change. [THIRD-PARTY-NOTICES.txt](Web/wwwroot/THIRD-PARTY-NOTICES.txt) holds their licence and the notices for .NET, which the page carries too.
+
 ## Build and test
 
 You need the .NET 10 SDK, 10.0.404 or newer. The first build fetches about 50 MB of packages from nuget.org: xUnit for the tests, and three from Microsoft that bring C# into the browser.
@@ -17,7 +19,28 @@ dotnet run --project Web              # the page, at http://localhost:5000
 dotnet format --verify-no-changes     # prints nothing if the layout of the code is right
 ```
 
-Today there is one test. It checks that the file of recorded runs is complete. The page tests itself at `http://localhost:5000/?check`. So far that is one check too: C# has to give the right eight numbers.
+Today there is one test. It checks that the file of recorded runs is complete. The page tests itself at `http://localhost:5000/?check`, and so far it has three checks:
+
+1. C# gives the right eight numbers.
+2. Every file it needs without a network is there and is the right one.
+3. It asks only for its own files.
+
+The development server can only do the first. The other two need the page as it goes online, and any small web server, for example Python's:
+
+```powershell
+dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"
+python -m http.server 8420 --bind 127.0.0.1 -d Web/bin/Release/net10.0/publish/wwwroot
+```
+
+Then open `http://127.0.0.1:8420/?check`. The long setting in the first line gives the page its build number, the first seven characters of the commit. The page shows it.
+
+## How it goes online
+
+A push doesn't change the page. GitHub only runs the test and the three checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
+
+```powershell
+gh workflow run pages.yml
+```
 
 ## What is where
 
