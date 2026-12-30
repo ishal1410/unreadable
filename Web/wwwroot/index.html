@@ -13,33 +13,45 @@
   <pre>Waiting for C#.</pre>
   <p id="offline"></p>
   <script type="module">
+    const check = new URLSearchParams(location.search).has('check');
     const offline = document.querySelector('#offline');
 
-    if (new URLSearchParams(location.search).has('check')) {
-      const { runChecks } = await import('./check.js');
-      await runChecks();
-    } else {
+    if (!check) {
       const { ready } = await import('./rules.js');
       document.querySelector('pre').textContent = JSON.stringify(await ready(), null, 2);
     }
 
-    const build = await buildNumber();
+    // With a service worker the page comes out of its store, even while a newer build is online.
+    const stored = navigator.serviceWorker?.controller && await storedBuild();
+    const build = stored || await onlineBuild();
     window.game = { build };
-    offline.textContent = `Build ${build}. Not yet ready without a network.`;
 
-    // Not earlier, because the service worker loads every file once more and would slow down the first visit.
+    if (check) {
+      const { runChecks } = await import('./check.js');
+      await runChecks();
+    }
+
+    const tell = text => { offline.textContent = `Build ${build}. ${text}`; };
     if (navigator.serviceWorker) {
+      tell('Not yet ready without a network.');
+      // Not earlier, because the service worker loads every file once more and would slow down the first visit.
       await navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' });
       await navigator.serviceWorker.ready;
-      if (await storedBuild()) offline.textContent = `Build ${build}. Ready without a network.`;
+      if (await storedBuild() === build) tell('Ready without a network.');
+    } else {
+      tell("This browser can't keep the page, so it always needs a network.");
+    }
+
+    const online = stored && await onlineBuild();
+    if (online && online !== build) {
+      offline.append(' A newer build is online. Close every window of this page and open it again.');
     }
 
     /** The first seven characters of the commit. On the development server .NET makes up a number. */
-    async function buildNumber() {
-      const stored = navigator.serviceWorker?.controller && await storedBuild();
-      if (stored) return stored;
-      await import('./service-worker-assets.js');
-      return self.assetsManifest.version;
+    async function onlineBuild() {
+      // The service worker never stores this list, so it comes from the network.
+      const answer = await fetch('service-worker-assets.js', { cache: 'no-store' }).catch(() => null);
+      return /"version": "(.+?)"/.exec(await answer?.text())?.[1];
     }
 
     /** The service worker names its store after the build. With two stores the older one is still in use. */

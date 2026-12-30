@@ -43,7 +43,7 @@ dotnet --version                        # 10.0.404, the SDK that comes with Ride
 dotnet build                            # 0 Warning(s), 0 Error(s)
 dotnet test
 dotnet format --verify-no-changes       # prints nothing
-dotnet run --project Web                # the page while working on it, once there is a Web
+dotnet run --project Web                # the page while working on it
 ```
 
 **What `?check` is for.** `dotnet test` only knows the C# side. With `?check` at the end of its address the page tests itself. It writes each check with its result on the page, and the sum into the title: `OK 3 of 3` or `FAILED 1 of 3: <names>`. A check that can't look is counted apart: `OK 1 of 3, 2 not checked`. That is normal on the development server and not enough for a release. `?check` covers what no C# test can see, such as the same forty runs in the browser, what a screen draws, and whether the offline copy is complete. It comes with the page.

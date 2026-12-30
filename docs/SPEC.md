@@ -142,7 +142,7 @@ The board, the staff page, the saved file and the eight-hour log all read this. 
 | `photo` | The picture that hangs on the board: pose, direction, face |
 | `again` | Whether the run before this one has the same three letters. Whoever comes back later isn't counted |
 | `slower`, `robot` | Whether "Slower" was on, whether the robot played |
-| `network` | At the start of a run the page asks for `service-worker.js`, the one file the offline copy leaves out. An answer can only come from the network. The browser's own `navigator.onLine` is "inherently unreliable" ([online]) |
+| `network` | At the start of a run the page asks for `service-worker.js`, with `cache: 'no-store'`. The offline copy doesn't hold that file and the browser may not answer from its own memory, so an answer can only come from the network. The browser's own `navigator.onLine` is "inherently unreliable" ([online]) |
 | `pictures`, `late`, `slowest` | Frames drawn from the count to the card, how many came more than 20 ms after the one before, and the longest gap in ms |
 | `memory`, `errors` | MB, C#'s own and what the browser tells. Page errors since the page was opened |
 | `left` | How many things of the last visitor the robot still found at the start of this run. Nobody looks in a person's run, so there it is empty |
@@ -224,7 +224,7 @@ The settings all projects share are in `Directory.Build.props`. `Web` also needs
 
 ## 6. Commands
 
-PowerShell, from the root of the repo. Rider brings the SDK along. Without Rider it is Microsoft's .NET 10 SDK, 10.0.404 or newer. The last three lines work once there is a `Web`.
+PowerShell, from the root of the repo. Rider brings the SDK along. Without Rider it is Microsoft's .NET 10 SDK, 10.0.404 or newer.
 
 ```powershell
 dotnet --version                              # 10.0.404
@@ -256,7 +256,6 @@ Unreadable.slnx              made by Rider
 global.json                  .NET SDK 10.0.404, newer versions allowed
 Directory.Build.props        net10.0, nullable on, warnings are errors, no language data
 .gitignore                   short on purpose. Microsoft's own list leaves out .idea, and with it P2
-.nojekyll                    empty. Without it GitHub Pages may leave out _framework
 Rules/                       C#: the game without a picture
   Run.cs                     time, legs, warning, shot, points
   Reader.cs                  how he reads you

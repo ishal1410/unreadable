@@ -19,13 +19,14 @@ dotnet run --project Web              # the page, at http://localhost:5000
 dotnet format --verify-no-changes     # prints nothing if the layout of the code is right
 ```
 
-Today there is one test. It checks that the file of recorded runs is complete. The page tests itself at `http://localhost:5000/?check`, and so far it has three checks:
+Today there is one test. It checks that the file of recorded runs is complete. The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
 
 1. C# gives the right eight numbers.
 2. Every file it needs without a network is there and is the right one.
-3. It asks only for its own files.
+3. After one visit the browser has stored these files.
+4. It asks only for its own files.
 
-The development server can only do the first. The other two need the page as it goes online, and any small web server, for example Python's:
+The development server can only do the first. The other three need the page as it goes online, and any small web server, for example Python's:
 
 ```powershell
 dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"
@@ -36,7 +37,7 @@ Then open `http://127.0.0.1:8420/?check`. The long setting in the first line giv
 
 ## How it goes online
 
-A push doesn't change the page. GitHub only runs the test and the three checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
+A push doesn't change the page. GitHub only runs the test and the four checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
 
 ```powershell
 gh workflow run pages.yml

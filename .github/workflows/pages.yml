@@ -17,17 +17,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - run: dotnet test
+      # A skipped test is as red as a failed one.
+      - run: dotnet test -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 
       - name: Make the page, with the commit as its build number
         run: dotnet publish Web -c Release -p:ServiceWorkerAssetsManifestVersion=${GITHUB_SHA::7}
 
       - name: The page tests itself in Chrome
         run: |
-          python3 -m http.server 8420 --bind 127.0.0.1 -d Web/bin/Release/net10.0/publish/wwwroot &
+          # In a folder, as it will lie online. At the root nobody would notice a path that begins with a slash.
+          mkdir "$RUNNER_TEMP/site"
+          cp -r Web/bin/Release/net10.0/publish/wwwroot "$RUNNER_TEMP/site/unreadable"
+          python3 -m http.server 8420 --bind 127.0.0.1 -d "$RUNNER_TEMP/site" &
           curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8420/
           google-chrome --headless=new --user-data-dir="$RUNNER_TEMP/chrome" --remote-debugging-port=9222 \
-            'http://127.0.0.1:8420/?check' &
+            'http://127.0.0.1:8420/unreadable/?check' &
           # The page writes the sum of its checks into its title. Chrome gives away the titles of its tabs on that port.
           for second in {1..900}; do
             title=$(curl -s http://127.0.0.1:9222/json/list | jq -r '.[] | select(.type == "page").title')
@@ -35,7 +39,7 @@ jobs:
             sleep 1
           done
           echo "The page says: ${title:-nothing, even after 15 minutes}"
-          # A check that couldn't look is not green: "OK 1 of 3, 2 not checked".
+          # A check that couldn't look is not green: "OK 1 of 4, 3 not checked".
           [[ $title =~ ^OK\ ([0-9]+)\ of\ ([0-9]+)$ && ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]]
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
