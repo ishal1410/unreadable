@@ -37,8 +37,8 @@ const checks = {
     if (installing) await stored(installing);
     const missing = [];
     for (const { name } of [{ name: 'index.html' }, ...performance.getEntriesByType('resource')]) {
-      // Nobody needs these two offline: the list, and the copies that the check above has asked for.
-      if (/service-worker-assets\.js$|\?check$/.test(name)) continue;
+      // Nobody needs these offline: the service worker, its list, and the copies that the check above has asked for.
+      if (/service-worker(-assets)?\.js$|\?check$/.test(name)) continue;
       if (!await caches.match(name, { cacheName: `offline-cache-${game.build}` })) missing.push(name);
     }
     if (missing.length) throw new Error(`Not stored: ${missing.join(', ')}`);
