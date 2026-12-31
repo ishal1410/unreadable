@@ -20,6 +20,8 @@ The last column holds what the entrant typed, unchanged. Three dots mean that th
 | Dec 29, 5:09 PM | Told the agent to go on | "resume jetbrains" |
 | Dec 29, 7:32 PM | Played the corrected version. One run is on record: UNREAD, 2,447 points. 5 of 10 pictures were sharp, luck gets 3 | |
 | Dec 29, about 7:40 PM | Likes the game, wants it finished, and wants every requirement and criterion of the contest met. The question had been about a public GitHub repo with a free page, the xUnit package and Junie. The message doesn't name them, but it was the answer, so it counts as the yes to all three. The entrant had also just read that the turn in which the next in line shoots is left out unless there is an objection, and didn't object | "finish it bec i like  it but make sure evrty req ,cretiea what they ask shuold musst fullfill..." |
+| Dec 30, 8:16 PM and 8:22 PM | Stopped the work when half of the tests for the card were written. The rest was to come later | "no no i am saying once this agent finish stop then just write handoff file", "send msg to this agent to finish we will do later other things what left" |
+| Dec 31, 1:05 AM | Told the agent to go on | "resume jetbrain" |
 
 ## Proposed or decided by an AI agent
 

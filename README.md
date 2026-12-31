@@ -4,7 +4,7 @@ A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, a
 
 **It is still being built, so there is nothing to play yet.** So far [the page](https://ishal1410.github.io/unreadable/) only shows eight numbers that it gets from C#. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
-The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider, and the numbers the tests compare with come from that prototype. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
+The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider, and the numbers and sentences the tests compare with come from that prototype. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
 Two files are Microsoft's: the service worker, which keeps the page for play without a network, and its stand-in for development. They come from the .NET project template, with one change. [THIRD-PARTY-NOTICES.txt](Web/wwwroot/THIRD-PARTY-NOTICES.txt) holds their licence and the notices for .NET, which the page carries too.
 
@@ -19,7 +19,11 @@ dotnet run --project Web              # the page, at http://localhost:5000
 dotnet format --verify-no-changes     # prints nothing if the layout of the code is right
 ```
 
-The tests play the forty recorded runs step by step and compare 13 numbers for each of the 1,320 shots. A few small ones check what those runs can't show. The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
+The tests play the forty recorded runs step by step. They compare 13 numbers for each of the 1,320 shots, and what the card says at the end. A few small ones check what those runs can't show.
+
+Then eighteen players with different habits play forty runs each. A second count goes through their shots and checks whether every sentence on their cards is true. It shares no code with the card.
+
+The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
 
 1. C# gives the right eight numbers.
 2. Every file it needs without a network is there and is the right one.
@@ -47,7 +51,7 @@ gh workflow run pages.yml
 
 | | |
 |---|---|
-| `Rules/` | C#, the game without a picture. The card at the end of a run is still missing |
+| `Rules/` | C#, the game without a picture, and what the card says at the end of a run |
 | `Web/` | The page, and the C# it can call |
 | `Tests/` | The tests, and `golden.json` with the forty recorded runs |
 | [docs/SPEC.md](docs/SPEC.md) | What has to be true when it is done, and how that gets checked |
