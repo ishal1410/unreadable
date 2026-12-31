@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace Unreadable;
 
 /// <summary>
-/// Counts again what the sentences of a card say about a run. It shares no code with Card and has the numbers
-/// of the rules typed once more, because whoever asks the card for them repeats its mistakes.
+/// Counts again what the sentences of a card say about a run. It shares no code with Card and has the card's numbers
+/// typed once more, because whoever asks the card for them repeats its mistakes.
 /// </summary>
 internal class SecondCount
 {

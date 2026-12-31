@@ -96,6 +96,7 @@ public class Card(Run run)
         return
         [
             .. never,
+            // Measured against your own share, what you mostly do would never be a habit.
             Most("mostly", moves) with { Chance = eachMove },
             Most("moving", moves.Where(shot => shot.Moving)),
             Most("still", moves.Where(shot => !shot.Moving)),

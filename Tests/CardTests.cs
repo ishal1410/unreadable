@@ -71,7 +71,8 @@ public class CardTests
     private static readonly Deed[] Pattern = [Deed.Stop, Deed.Stop, Deed.On, Deed.Stop, Deed.On, Deed.On];
 
     /// <summary>
-    /// Who plays. Those from the tenth on are here because the others don't bring up everything the card can say.
+    /// Who plays. Those from the tenth on are here for what the others never show: a word, a line about next time,
+    /// a single exception, or a sentence that hangs on a small part of a rule.
     /// </summary>
     private static readonly Dictionary<string, Hands> Players = new()
     {
@@ -91,8 +92,8 @@ public class CardTests
         [TwoKeys] = Beats(spread: 0.03, (-1, 1.1), (1, 1.4)),
         ["runs on in all shots but one"] = Decides((run, _) => run.Shots.Count == 20 ? Deed.Stop : Deed.On),
         ["stops while running"] = Decides((run, dice) => run.Latest!.Moving ? Deed.Stop : Any(dice)),
-        ["stays in 8 of 10 while standing still"] = Decides((run, dice) =>
-            !run.Latest!.Moving && dice.Next(10) < 8 ? Deed.Stop : Any(dice)),
+        ["keeps running or standing in 8 of 10"] = Decides((run, dice) =>
+            dice.Next(10) >= 8 ? Any(dice) : run.Latest!.Moving ? Deed.On : Deed.Stop),
         ["stops after a READ"] = Decides((run, dice) => WasRead(run) ? Deed.Stop : Any(dice)),
         ["runs on again after running on"] = DoesAgain(Deed.On),
         ["stops again after a stop"] = DoesAgain(Deed.Stop),
@@ -177,7 +178,8 @@ public class CardTests
     [InlineData(12, 2, "You moved too late. 5 of 33 times.")]
     [InlineData(12, 2, "No habit he could name.")]
     [InlineData(20, 2, "No habit he could name.")]
-    [InlineData(20, 2, "You moved too late. 3 of 28 times.")]
+    [InlineData(20, 2, "You moved too late. 4 of 28 times.")]
+    [InlineData(11, 2, "His hunch: you mostly ran on. 13 of 31.")]
     [InlineData(20, 2, "His hunch: you ran like clockwork. 18 of 31.")]
     [InlineData(20, 2, "His hunch: you ran like clockwork. 17 of 32.")]
     [InlineData(20, 2, "Confirmed: you ran like clockwork. 17 of 31.")]
@@ -250,8 +252,8 @@ public class CardTests
     }
 
     /// <summary>
-    /// 7 of 10 and 6 of 8 are equally likely here, both 1161 in 59049. A double puts the second one first, and its last
-    /// digit can be another one in the browser. It mattered in 6 of 154,000 runs.
+    /// 7 of 10 and 6 of 8 are equally likely here, both 1161 in 59049. A double rounds them differently and puts the
+    /// second one first. It mattered in 6 of 154,000 runs.
     /// </summary>
     [Fact(DisplayName = "Of two habits that are equally likely by luck he names the one he looks for first")]
     public void EqualsStayInOrder()
