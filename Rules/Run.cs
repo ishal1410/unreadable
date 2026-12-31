@@ -163,7 +163,7 @@ public class Shot
     private const double ShortestRest = 0.2;
 
     /// <summary>A key that has pushed for so long in all was not pressed too late.</summary>
-    private const double ShortestPush = 0.45;
+    private const double ShortestPushInAll = 0.45;
 
     /// <summary>Where on, stop and back begin and end, measured from the warning in its direction.</summary>
     private static readonly (double From, double To)[]
@@ -257,7 +257,7 @@ public class Shot
         var stopped = Moving && rested;
         var stoodStill = rested && _on + _back < ShortestPress;
         var pushed = _key == Direction ? _on : _back;
-        var tooLate = _key != 0 && _held >= ShortestPress && pushed < ShortestPush;
+        var tooLate = _key != 0 && _held >= ShortestPress && pushed < ShortestPushInAll;
 
         // Whoever ran and has stopped did something in time. A key that comes too late after that doesn't count.
         if (tooLate && !stopped) return Deed.Late;
