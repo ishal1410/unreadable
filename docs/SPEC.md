@@ -407,7 +407,7 @@ What stands in quotation marks comes from the contest's [rules] and [specifics],
 
 | Question | What settles it | What hangs on it |
 |---|---|---|
-| Does Rider stop in the C# and the JavaScript of a running page? The rest of what part `start` had to settle is answered: C# runs in the browser, on the link and without a network, and a first visit loads 1.71 MB | A breakpoint, set by hand in Rider | Little. The rules can be debugged as tests |
+| Does Rider stop in the JavaScript of a running page? In its C# it does (session 06). In the JavaScript it didn't on the first load. The rest of what part `start` had to settle is answered: C# runs in the browser, on the link and without a network, and a first visit loads 1.71 MB | A breakpoint, set by hand in Rider | Little. The rules can be debugged as tests |
 | Do the forty runs give the same numbers in the browser? | `?check` | Part `rules` |
 | Is C# in the browser quick enough? In JavaScript a whole run takes 1.2 ms in the middle case (prototype). Even fifty times slower, joining late would take 60 ms | A timer in the published page | S7, S16 |
 | How much memory do two windows take, and does it grow? | The eight hours | M2, M5 |
