@@ -8,7 +8,7 @@ namespace Unreadable;
 /// </summary>
 public class GoldenTests
 {
-    private static readonly Recorded[] Golden = JsonSerializer.Deserialize<Recorded[]>(
+    internal static readonly Recorded[] Golden = JsonSerializer.Deserialize<Recorded[]>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "golden.json")), JsonSerializerOptions.Web)!;
 
     /// <summary>What the file calls the reports of a step.</summary>
@@ -262,5 +262,5 @@ public class GoldenTests
         _ => $"{value}"
     };
 
-    private record Recorded(string Who, int[][] Keys, JsonElement[][] Said, JsonElement[][] Beats, JsonElement Card);
+    internal record Recorded(string Who, int[][] Keys, JsonElement[][] Said, JsonElement[][] Beats, JsonElement Card);
 }

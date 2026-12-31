@@ -63,6 +63,9 @@ internal class Reader(IReadOnlyList<Shot> shots)
     /// <summary>In the order in which he adds them up.</summary>
     private IEnumerable<Idea> Ideas => [_often, _after, _answer, .. _again, _rhythm];
 
+    /// <summary>The place your rhythm led to at the last warning, or null when he heard none.</summary>
+    public Place? RhythmLedTo { get; private set; }
+
     public void Hear(int key)
     {
         _now += Run.OneStep;
@@ -117,7 +120,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     private void AskAll(bool moving, int direction, double speed)
     {
         var last = shots.Count > 0 ? shots[^1] : null;
-        var leadsTo = Rhythm(moving, direction, speed);
+        RhythmLedTo = Rhythm(moving, direction, speed);
         var known = Math.Min(ShotsBack, shots.Count);
         _opinions.Clear();
 
@@ -125,7 +128,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
         if (last != null) Ask(_after, new Moment(Moving: moving, Last: last.Where), Place.On);
         if (last != null) Ask(_answer, new Moment(Last: last.Where, Hit: last.Hit), Place.On);
         for (var ago = 1; ago <= known; ago++) Ask(_again[ago - 1], new Moment(), shots[^ago].Where);
-        if (leadsTo != null) Ask(_rhythm, new Moment(), leadsTo.Value);
+        if (RhythmLedTo != null) Ask(_rhythm, new Moment(), RhythmLedTo.Value);
     }
 
     private void Ask(Idea idea, Moment likeThis, Place from)

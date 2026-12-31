@@ -115,6 +115,7 @@ public class Run
             Test = test,
             Chances = chances,
             Sure = !test && _reader.IsSure(chances.Max()),
+            RhythmLedTo = _reader.RhythmLedTo,
             Middles = [Middle(Place.On), Middle(Place.Stop), Middle(Place.Back)]
         };
         Latest = _warning;
@@ -189,6 +190,9 @@ public class Shot
 
     /// <summary>In a test shot he always takes a picture, after them only when he is sure.</summary>
     public bool Fired => Test || Sure;
+
+    /// <summary>The place your rhythm led to, or null when he heard none. Kept for the card.</summary>
+    internal Place? RhythmLedTo { get; init; }
 
     /// <summary>Where the middle of his photo would be for on, stop and back.</summary>
     public double[] Middles { get; internal init; } = [];
