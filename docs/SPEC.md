@@ -18,7 +18,7 @@ This spec says what gets built, what stays out, and how each part is checked. Th
 6. One list on the PC does three jobs: the board, the count of visitors and the eight-hour log. There is no server, and nothing is sent to anybody.
 7. Building alone can't close the entrant's own part (G11), the film (G9, C5), or what only people who have never seen the game can show (M4, C3).
 8. An almost empty page comes first: one call into C#, on the public link, then without a network. If that fails, this spec is wrong at its root.
-9. Nobody has shown yet that he reads people better than luck would, or that people play again. The mark to reach, in ten runs by people who have never seen the game: about 130 pictures, at least 64 of them sharp, and one player in three who starts a second run. So far there are two runs under the current rules, both the entrant's (prototype). 16 of their 27 pictures were sharp, and luck gets 9.
+9. Nobody has shown yet that he reads people better than luck would, or that people play again. The mark to reach, in ten runs by people who have never seen the game: about 130 pictures (prototype, from robots with the habits of the 52 people in G14), at least 64 of them sharp, and one player in three who starts a second run. So far there are two runs under the current rules, both the entrant's (prototype). 16 of their 27 pictures were sharp, and luck gets 9.
 
 ## Assumptions
 
@@ -43,7 +43,7 @@ An aim trainer turned around: you are the target. For 45 seconds a camera on thr
 | A fan | "I pressed a key and was playing. After 45 seconds I know what gave me away, and I want to try something else." |
 | Somebody in line | "I saw it coming, and the player didn't." |
 | Staff | "I opened it in the morning. One click takes a name off. I didn't touch it otherwise." |
-| A judge alone at a laptop | Within 40 seconds of the first key press the judge has seen that the picture stood there before the player did. For a robot that picks at random after half a second, the first READ comes after 17 seconds in the middle case, and within 34 for nine of ten. A habit brings it sooner |
+| A judge alone at a laptop | Within 40 seconds of the first key press the judge has seen that the picture stood there before the player did. A robot that picks at random after half a second is READ for the first time after 20 seconds in the middle case, and within 37 for nine of ten. Both count from the first key press |
 
 Whether it is fun is open. So far only the entrant and a robot have played the prototype. This spec can make the entry complete, but it can't make it fun.
 
@@ -64,7 +64,7 @@ Everything is drawn and played by the page's own code.
 3. At the warning he gives each place a chance. He has 16 simple ideas about you, for example what you do most, what you do after a READ, the same as some shots ago, or your rhythm on the keys. He trusts each one as far as it has been right about you.
 4. He takes a picture when one place has at least half the chances. Each time he doesn't, he asks for a little less, down to 36 in 100, and after five shots without a picture he takes one at his best guess.
 5. READ means that he took a picture and you stand in it. It pays nothing. Every other shot pays, even when he took no picture: the less he expected you where you are, the more. One chance in three gives 100 points, one in ten 210, nine in ten 10.
-6. The first five shots are test shots. They show you how it works and pay nothing. After them he still gives each place one chance in three, whatever you did. He only remembers how far your legs carried you. The other 28 count.
+6. The first five shots are test shots. They show you how it works and pay nothing. After them he still gives each place one chance in three, whatever you did. From then on he also compares you with what you did in them. The other 28 count.
 7. The last word on the card goes by points: READ below 2,000, UNREADABLE from 2,600, UNREAD between them.
 8. He forgets you between runs.
 
@@ -305,7 +305,7 @@ People and machines will read this repo. The prototype is written as tightly as 
 | Forty runs | What every step reports, 13 numbers for each of 33 shots, and the card, compared to six decimals | `Tests` | Every commit |
 | What the forty can't show | His chances to the last digit, the borders between stop, late and near, a start before 0, the end of a pause and of a run | `Tests` | Every commit |
 | Card | Robots with many habits. Each sentence is counted again from what they did, and every kind of sentence turns up | `Tests` | Every commit |
-| Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in about 1 of 100 runs and is in one picture of three. Pressing any key without looking pays no less than picking at random after half a second. A run ends within 60 s. The name of each test in `ClaimTests.cs` is the claim | `Tests` | Every commit |
+| Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in 2 of 100 runs at most. Such a player is in one picture of three, or in four of ten after half a second to react. Pressing any key without looking pays no less than picking at random after half a second. A run ends within 60 s. The name of each test in `ClaimTests.cs` is the claim | `Tests` | Every commit |
 | The same forty runs through the six calls | The logarithm may differ from one machine to the next | `?check` | Every release |
 | S1 to S15 as marked | On a canvas that writes down what it is asked to draw, with the line's window and other window sizes in frames | `?check` | Every release |
 | A hundred runs in a row | Every one starts from the same state, whether it comes from the show or from the board | `?check` | Every release |
@@ -394,10 +394,10 @@ What stands in quotation marks comes from the contest's [rules] and [specifics],
 |---|---|---|---|
 | M1 | "a complete playable loop (start → play → clear ending/score screen)" | The way from one visitor to the next in section 2 | S1 holds, and the robot goes round without help |
 | M2 | "resetting cleanly between players and remaining responsive during sustained use" | S6, a hundred runs in a row, eight hours | The log passes all four points in both windows, and S6 and S16 hold |
-| M3 | A session "ideally under 3 minutes" with "high replayability" | 45 seconds, about 80 with letters and board. The card names what to try next, and he forgets you between runs | S19 holds |
+| M3 | A session "ideally under 3 minutes" with "high replayability" | 45 seconds, about 80 with letters and board. The card names what to try next, or dares you to prove his hunch wrong, and he forgets you between runs | S19 holds |
 | M4 | Simple controls "that anyone can understand instantly with no tutorial" | Two keys, five test shots that teach, "Slower", "Less motion", the card as text for screen readers | S1, S14, S15 and S18 hold. That nobody needs a tutorial is only shown when people who have never seen it play |
 | M5 | "reliable operation in an event environment" | Nothing to clean, no phone, no network. It repairs itself, and staff see when something is wrong | S7 to S12 hold, and the log has passed |
-| M6 | "a skill that is actually useful to competitive gamers" | Not being where the shot goes, which is the other half of aiming | "Good shooters aim where you'll be. So does he." is in the run. README, METHODOLOGY, Devpost page and film name the skill in one sentence: not being where a shooter who leads the target expects you. The card shows how often he had you, next to what luck gets |
+| M6 | "a skill that is actually useful to competitive gamers" | Not being where the shot goes, which is the other half of aiming | "Good shooters aim where you'll be. So does he." is in the run. README, METHODOLOGY, Devpost page and film name the skill in one sentence: not being where a shooter who leads the target expects you. The card shows how often he had you, and what luck would get if he beat it |
 | M7 | A high score list "that can be displayed on a separate monitor" and works without Wi-Fi | The line's window with today's board and "Best today", stored on the PC | It is filmed on two real screens with the network off, and the staff page says so |
 | M8 | "capture the excitement of esports" | The line sees it coming, the player doesn't | Everything is drawn and played by our own code |
 | M9 | "Rider recommended" | Rider is the only IDE | Sessions and `.idea` show it |

@@ -133,13 +133,13 @@ internal class SecondCount
     private static double LetLegsGoOn(List<(double At, int Key)> presses, double now, Run run, double round)
     {
         var (x, speed) = (0.0, run.Speed);
-        for (var ahead = 0.0; ahead < Run.WarningToShot; ahead += 1.0 / 60)
+        for (var ahead = 0.0; ahead < 0.9; ahead += 1.0 / 60)
         {
             var then = now + ahead;
             while (then > now) then -= round;
             var down = presses.FindLast(press => press.At <= then).Key;
             var most = (down == 0 ? 2200 : 28_000) / 60.0;
-            speed = Math.Clamp(down * Run.TopSpeed, speed - most, speed + most);
+            speed = Math.Clamp(down * 440, speed - most, speed + most);
             x += speed / 60;
         }
         return x;

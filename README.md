@@ -23,7 +23,7 @@ The tests play the forty recorded runs step by step. They compare 13 numbers for
 
 Then eighteen players with different habits play forty runs each. A second count goes through their shots and checks whether every sentence on their cards is true. It shares no code with the card.
 
-What these texts claim about the rules has tests too, for example that a fixed pattern ends on READ. [ClaimTests.cs](Tests/ClaimTests.cs) has one for each claim that the tests above don't already cover.
+What these texts claim about the rules is tested too, for example that a fixed pattern ends on READ. In [ClaimTests.cs](Tests/ClaimTests.cs) the name of each test is the claim. Numbers marked "prototype" are the exception, because nothing in this repo can show them.
 
 The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
 

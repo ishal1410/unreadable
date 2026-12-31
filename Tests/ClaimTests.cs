@@ -27,9 +27,9 @@ public class ClaimTests
 
     /// <summary>These are READ most often, and each READ stops the clock.</summary>
     private static readonly Lazy<Played[]>
-        HoldsAKey = new(() => PlayAll((_, _) => Enumerable.Repeat(1, 10_000), runs: 1)),
-        TouchesNothing = new(() => PlayAll((_, _) => Enumerable.Repeat(0, 10_000), runs: 1)),
-        AlwaysTurnsBack = new(() => PlayAll(Repeats(Deed.Back), runs: 100));
+        HoldsAKey = new(() => PlayAll(Holds(1), runs: 1)),
+        TouchesNothing = new(() => PlayAll(Holds(0), runs: 1)),
+        AlwaysTurnsBack = new(() => PlayAll(Repeats([Deed.Back]), runs: 100));
 
     private static IEnumerable<Played> Everybody =>
     [
@@ -40,7 +40,7 @@ public class ClaimTests
     private static IEnumerable<Shot> ShotsThatCount =>
         Everybody.SelectMany(played => played.Run.Shots).Where(shot => !shot.Test);
 
-    [Theory(DisplayName = "A fixed pattern ends on READ")]
+    [Theory(DisplayName = "A fixed pattern ends on READ, with slow hands in 95 of 100 runs at least")]
     [InlineData(Deed.On)]
     [InlineData(Deed.Stop)]
     [InlineData(Deed.Back)]
@@ -48,37 +48,38 @@ public class ClaimTests
     [InlineData(Deed.Stop, Deed.Back)]
     [InlineData(Deed.Stop, Deed.On, Deed.Back)]
     [InlineData(Deed.On, Deed.On, Deed.Stop, Deed.Back)]
-    public void PatternEndsOnRead(params Deed[] pattern) =>
-        Assert.DoesNotContain(PlayAll(Repeats(pattern), runs: 100), played => played.Card.Word != "READ");
+    public void PatternEndsOnRead(params Deed[] pattern)
+    {
+        Assert.Equal(100, EndOnRead(PlayAll(Repeats(pattern), runs: 100)));
+        Assert.InRange(EndOnRead(PlayAll(Repeats(pattern, soonest: 0.38, latest: 0.62), runs: 100)), 95, 100);
+    }
 
-    /// <summary>By luck he is right one time in three. With one idea less he stays under these marks.</summary>
+    /// <summary>By luck he is right one time in three. Without the idea for a row he stays under its mark.</summary>
     [Theory(DisplayName = "By the last ten shots he knows what you mostly do, what you repeat, and your rhythm")]
-    [InlineData("runs on in 8 of 10", 0.7)]
+    [InlineData("runs on in 8 of 10", 0.72)]
     [InlineData("does the same as eight shots before", 0.9)]
     [InlineData(TwoKeys, 0.9)]
     public void HabitIsFound(string who, double atLeast) => Assert.InRange(
         GuessedRight(PlayAll(Players[who], runs: 400).SelectMany(played => played.Run.Shots.TakeLast(10))), atLeast, 1);
 
-    [Fact(DisplayName = "He finds out what you do after a READ")]
+    [Fact(DisplayName = "He guesses what you do after a READ more often than luck would")]
     public void AnswerToReadIsFound() => Assert.InRange(
         GuessedRight(PlayAll(Players["stops after a READ"], runs: 400)
             .SelectMany(played => played.Run.Shots.Zip(played.Run.Shots.Skip(1)))
             .Where(pair => IsRead(pair.First)).Select(pair => pair.Second)), 0.58, 1);
 
-    [Fact(DisplayName = "Somebody who picks at random ends on READ in about 1 of 100 runs")]
+    [Fact(DisplayName = "Somebody who picks at random ends on READ in 2 of 100 runs at most")]
     public void LuckHardlyEverEndsOnRead()
     {
-        Assert.InRange(EndOnRead(QuickHands), 0, 20);
-        Assert.InRange(EndOnRead(SlowHands), 0, 50);
-
-        static int EndOnRead(Lazy<Played[]> who) => who.Value.Count(played => played.Card.Word == "READ");
+        Assert.InRange(EndOnRead(QuickHands.Value), 0, Many / 100);
+        Assert.InRange(EndOnRead(SlowHands.Value), 0, Many / 50);
     }
 
-    [Fact(DisplayName = "Luck gets one picture in three, and more if you are slow")]
+    [Fact(DisplayName = "Luck gets one picture in three, and four in ten if you need half a second")]
     public void LuckGetsOneInThree()
     {
         Assert.InRange(SharpOnes(QuickHands), 0.31, 0.36);
-        Assert.InRange(SharpOnes(SlowHands), 0.36, 0.45);
+        Assert.InRange(SharpOnes(SlowHands), 0.38, 0.42);
 
         static double SharpOnes(Lazy<Played[]> who) =>
             who.Value.Sum(played => played.Card.Sharp) / (double)who.Value.Sum(played => played.Card.Taken);
@@ -91,7 +92,7 @@ public class ClaimTests
         Assert.InRange(MiddlePoints(NeverLooks), MiddlePoints(SlowHands), int.MaxValue);
     }
 
-    [Fact(DisplayName = "The extra time of \"Slower\" is worth little")]
+    [Fact(DisplayName = "0.15 s more to react are worth less than 100 points")]
     public void MoreTimeIsWorthLittle() =>
         Assert.InRange(MiddlePoints(QuickHands) - MiddlePoints(SlowHands), 0, 100);
 
@@ -109,11 +110,13 @@ public class ClaimTests
     public void RunTakesAMinuteAtMost() =>
         Assert.InRange(Everybody.Max(played => played.Seconds) + LookBack, 45, 60);
 
-    [Fact(DisplayName = "Even without a habit nine of ten see a READ and the look back in the first 40 s")]
+    /// <summary>Counted from the first key press. Whoever is quicker or never looks waits a little longer.</summary>
+    [Fact(DisplayName = "Picking at random after half a second you are READ after 20 s, nine of ten within 37 s")]
     public void FirstReadComesSoon()
     {
-        var seen = SlowHands.Value.Count(played => CountDown + played.FirstRead + LookBack <= 40);
-        Assert.InRange(seen, Many * 9 / 10, Many);
+        var times = SlowHands.Value.Select(played => CountDown + played.FirstRead).Order().ToArray();
+        Assert.InRange(times[Many / 2], 19.5, 20.5);
+        Assert.InRange(times[Many * 9 / 10], 36, 37);
     }
 
     [Fact(DisplayName = "Every run has 5 test shots and 28 that count")]
@@ -122,12 +125,22 @@ public class ClaimTests
             && (shots[true].Count(), shots[false].Count()) != (5, 28));
 
     [Fact(DisplayName = "The test shots pay nothing, and after them he still gives each place one chance in three")]
-    public void TestShotsTeachNoHabit()
+    public void ChancesAreEvenAfterTestShots()
     {
         var testShots = Everybody.SelectMany(played => played.Run.Shots.Take(5));
         Assert.Equal([0], testShots.Select(shot => shot.Points).Distinct());
         Assert.DoesNotContain(Everybody, played =>
             played.Run.Shots[5].Chances.Any(chance => Math.Abs(chance - 1 / 3.0) > 1e-9));
+    }
+
+    /// <summary>The same move in shot 6 and in shot 7, but another one in the test shots.</summary>
+    [Fact(DisplayName = "From then on he also compares you with what you did in the test shots")]
+    public void TestShotsAreRemembered()
+    {
+        Assert.NotEqual(AtShotSeven(Deed.On), AtShotSeven(Deed.Back));
+
+        static double[] AtShotSeven(Deed inTestShots) =>
+            Play(Decides((run, _) => run.Shots.Count < 5 ? inTestShots : Deed.On), seed: 0).Run.Shots[6].Chances;
     }
 
     [Fact(DisplayName = "He wants half the chances, then less, down to 36 in 100, and no picture five times at most")]
@@ -181,19 +194,26 @@ public class ClaimTests
     public void WordGoesByPoints() => Assert.DoesNotContain(Everybody, played => played.Card.Word !=
         (played.Card.Points < 2000 ? "READ" : played.Card.Points >= 2600 ? "UNREADABLE" : "UNREAD"));
 
-    [Fact(DisplayName = "The forest has no ends")]
-    public void ForestHasNoEnds() => Assert.Equal(800 + 45 * 440, HoldsAKey.Value.Single().Run.X, 10.0);
+    [Theory(DisplayName = "The forest has no ends")]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void ForestHasNoEnds(int key) => Assert.Equal(800 + key * 45 * 440, Play(Holds(key), seed: 0).Run.X, 10.0);
 
     private static int MiddlePoints(Lazy<Played[]> who) =>
         who.Value.Select(played => played.Card.Points).Order().ElementAt(who.Value.Length / 2);
+
+    private static int EndOnRead(Played[] runs) => runs.Count(played => played.Card.Word == "READ");
 
     private static double GuessedRight(IEnumerable<Shot> shots) =>
         shots.Average(shot => shot.Guess == shot.Where ? 1.0 : 0);
 
     private static bool IsRead(Shot shot) => shot is { Test: false, Hit: true };
 
-    private static Hands Repeats(params Deed[] pattern) =>
-        Decides((run, _) => pattern[run.Shots.Count % pattern.Length], soonest: 0.23, latest: 0.47);
+    /// <summary>Long enough for every run.</summary>
+    private static Hands Holds(int key) => (_, _) => Enumerable.Repeat(key, 10_000);
+
+    private static Hands Repeats(Deed[] pattern, double soonest = 0.23, double latest = 0.47) =>
+        Decides((run, _) => pattern[run.Shots.Count % pattern.Length], soonest, latest);
 
     /// <summary>Left, right or no key, each for 0.1 to 1 s, whatever he does.</summary>
     private static IEnumerable<int> PressesAnyKey(Run run, Random dice)
