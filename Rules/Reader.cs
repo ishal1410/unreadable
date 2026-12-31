@@ -75,10 +75,11 @@ internal class Reader(IReadOnlyList<Shot> shots)
     {
         AskAll(moving, direction, speed);
 
-        // Added from left to right in the order of the ideas. Two chances can be equal up to the last digit,
-        // and then another order would turn his guess round.
-        var all = Doubt;
+        // Added from left to right in the order of the ideas, his doubt last. Two chances can be equal up to the last
+        // digit, and then another order would turn his guess round.
+        var all = 0.0;
         foreach (var idea in Ideas) all += idea.Trust;
+        all += Doubt;
         var spoke = 0.0;
         foreach (var opinion in _opinions) spoke += opinion.Idea.Trust;
 
@@ -206,7 +207,8 @@ internal class Reader(IReadOnlyList<Shot> shots)
         /// <summary>An idea that gave your place more than one part in three is trusted more from now on.</summary>
         public void Learn(Place where)
         {
-            Idea.Trust = Idea.Trust * Places * Gives(where);
+            // What it gave comes first. The other way round the last digit is off, and a guess can hang on that one.
+            Idea.Trust *= Places * Gives(where);
             for (var i = 0; i < Places; i++) Counts[i] *= Memory;
             Counts[Number(where)]++;
         }

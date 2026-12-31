@@ -73,6 +73,23 @@ public class GoldenTests
         Assert.Fail($"run {number} ({who}), {differences[0]}\n{ShotsThatFit.Value:N0} of the 1,320 shots fit");
     }
 
+    /// <summary>
+    /// The forty have six decimals. This run was found among 32,000 more, played by the prototype and by these rules:
+    /// at his eighth warning stop and back differ in the last digit only, and that one decides his guess.
+    /// </summary>
+    [Fact(DisplayName = "His chances are the recorded ones to the last digit, because a guess can hang on it")]
+    public void LastDigitFallsAsRecorded()
+    {
+        var run = Walk(new Run(), (135, 0), (341, 1), (173, -1), (175, 0), (173, -1), (169, 0), (105, -1));
+        Assert.Equal(Happened.Warning, run.Step(-1));
+        Assert.Equal(Place.Back, run.Latest!.Guess);
+
+        Walk(run, (156, -1));
+        Assert.Equal(Happened.Warning, run.Step(-1));
+        Assert.Equal([0.2979186797269858, 0.39854896371016546, 0.3035323565628488], run.Latest.Chances);
+        Assert.Equal([-660.7222222222225, -448.6111111111094, -136.94444444444105], run.Latest.Middles);
+    }
+
     [Fact(DisplayName = "The legs run at full speed after 60 steps to the right")]
     public void LegsRun()
     {
