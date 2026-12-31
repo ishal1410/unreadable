@@ -119,7 +119,19 @@ internal class SecondCount
         }
         if (like == 0) return null;
 
-        var round = since - presses[like].At;
+        var far = LetLegsGoOn(presses, now, run, since - presses[like].At) * run.Direction;
+        var (stop, on) = key == 0 ? (-128, 128) : (80, 290);
+        return far >= on ? Place.On : far >= stop ? Place.Stop : Place.Back;
+
+        double Held(int press) => presses[press + 1].At - presses[press].At;
+    }
+
+    /// <summary>
+    /// How far the legs get until the shot, if the hands do what they did whole rounds earlier.
+    /// The numbers of the legs are typed once more, so that a mistake in Run doesn't repeat itself here.
+    /// </summary>
+    private static double LetLegsGoOn(List<(double At, int Key)> presses, double now, Run run, double round)
+    {
         var (x, speed) = (0.0, run.Speed);
         for (var ahead = 0.0; ahead < Run.WarningToShot; ahead += 1.0 / 60)
         {
@@ -130,12 +142,7 @@ internal class SecondCount
             speed = Math.Clamp(down * Run.TopSpeed, speed - most, speed + most);
             x += speed / 60;
         }
-
-        var far = x * run.Direction;
-        var (stop, on) = key == 0 ? (-128, 128) : (80, 290);
-        return far >= on ? Place.On : far >= stop ? Place.Stop : Place.Back;
-
-        double Held(int press) => presses[press + 1].At - presses[press].At;
+        return x;
     }
 
     /// <summary>What is wrong with sentence 1.</summary>

@@ -27,7 +27,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     private const double Unheard = 0.9;
 
     /// <summary>The chance he wants, how much less after each shot without a picture, and the least.</summary>
-    private const double Wanted = 0.5, LessEachTime = 0.05, Least = 0.36;
+    private const double WantedChance = 0.5, LessEachTime = 0.05, LeastChance = 0.36;
 
     /// <summary>After so many shots in a row without a picture he takes one anyway.</summary>
     private const int LongestWait = 5;
@@ -36,7 +36,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     private const int EndsKept = 4;
 
     /// <summary>How far the middle of his photo stays inside both ends of a place.</summary>
-    private const double Inside = 92;
+    private const double Margin = 92;
 
     /// <summary>Moving or standing, you do what you mostly do then.</summary>
     private readonly Idea _often = new();
@@ -104,7 +104,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     public bool IsSure(double chance)
     {
         var without = shots.Reverse().TakeWhile(shot => !shot.Fired).Count();
-        return without >= LongestWait || chance >= Math.Max(Wanted - LessEachTime * without, Least);
+        return without >= LongestWait || chance >= Math.Max(WantedChance - LessEachTime * without, LeastChance);
     }
 
     /// <summary>Where he expects you in a place: its middle and your last ends there, on average.</summary>
@@ -113,7 +113,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
         var (from, to) = Shot.Range(place, moving);
         var ends = shots.Where(shot => shot.Moving == moving && shot.Where == place).TakeLast(EndsKept);
         var middle = ends.Select(shot => shot.Far).Prepend((from + to) / 2).Average();
-        return Math.Clamp(middle, from + Inside, to - Inside);
+        return Math.Clamp(middle, from + Margin, to - Margin);
     }
 
     /// <summary>His sixteen ideas: which one, what makes a time like this one, and the place it counts from.</summary>
@@ -140,7 +140,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     /// <summary>The place your rhythm leads to, or null when he hears none.</summary>
     private Place? Rhythm(bool moving, int direction, double speed)
     {
-        var round = Round();
+        var round = RoundOfRhythm();
         if (round == null) return null;
 
         const double step = 1.0 / 60;
@@ -157,7 +157,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     }
 
     /// <summary>How long one round of your rhythm lasts: since your keys were most like now, if ever.</summary>
-    private double? Round()
+    private double? RoundOfRhythm()
     {
         var last = _keys.Count - 1;
         var (found, smallest) = (0, double.PositiveInfinity);

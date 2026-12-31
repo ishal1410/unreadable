@@ -277,7 +277,7 @@ public class CardTests
 
         static IEnumerable<int> Taps(Run run)
         {
-            while (true) yield return run.Latest is { } warning && run.Time - warning.Time < 0.15 ? 1 : 0;
+            while (!run.Over) yield return run.Latest is { } warning && run.Time - warning.Time < 0.15 ? 1 : 0;
         }
     }
 
@@ -353,7 +353,7 @@ public class CardTests
 
         IEnumerable<int> Keys(Run run, Random dice)
         {
-            while (true)
+            while (!run.Over)
             {
                 foreach (var (key, seconds) in keys)
                 {
@@ -371,7 +371,7 @@ public class CardTests
         return moves[dice.Next(moves.Length)];
     }
 
-    private static Shot? Last(Run run) => run.Shots.LastOrDefault();
+    private static Shot? Last(Run run) => run.Shots is [.., var last] ? last : null;
 
     private static bool WasRead(Run run) => Last(run) is { Test: false, Hit: true };
 

@@ -34,11 +34,11 @@ public class Card(Run run)
         ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
     /// <summary>How often you could have been late. The test shots don't count.</summary>
-    private readonly int _times = run.Shots.Count(shot => !shot.Test);
+    private readonly int _shotsThatCount = run.Shots.Count(shot => !shot.Test);
 
     /// <summary>What he found, the least likely by luck first. Equals stay in the order in which he looks.</summary>
     private readonly Finding[] _found =
-        [.. LookAt(run.Shots).Where(finding => finding.IsNoted).OrderBy(finding => finding.Luck)];
+        [.. LookForHabits(run.Shots).Where(finding => finding.IsNoted).OrderBy(finding => finding.Luck)];
 
     public string Word => Points switch
     {
@@ -77,7 +77,7 @@ public class Card(Run run)
     /// Everything he looks for, one row for one kind: which cases count, what makes a case a yes, and how likely luck
     /// alone makes it one.
     /// </summary>
-    private static Finding[] LookAt(IReadOnlyList<Shot> shots)
+    private static Finding[] LookForHabits(IReadOnlyList<Shot> shots)
     {
         Shot[] moves = [.. shots.Where(IsMove)];
         var heard = shots.Where(shot => shot.RhythmLedTo != null);
@@ -157,7 +157,10 @@ public class Card(Run run)
         return this switch
         {
             { Late: > LateAtMost } =>
-                [$"You moved too late. {Late} of {_times} times.", "Next time: make up your mind before he warns you."],
+                [
+                    $"You moved too late. {Late} of {_shotsThatCount} times.",
+                    "Next time: make up your mind before he warns you."
+                ],
             { Habits: [var habit, ..] } => [$"{verdict}: {InWords(habit).Says}", $"Next time: {InWords(habit).Next}."],
             { Hunch: { } hunch } => [$"His hunch: {InWords(hunch).Says}", "Prove him wrong."],
             _ => ["No habit he could name.", "The less he expects it, the more it pays."]

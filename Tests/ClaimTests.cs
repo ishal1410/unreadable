@@ -124,7 +124,8 @@ public class ClaimTests
     [Fact(DisplayName = "The test shots pay nothing, and after them he still gives each place one chance in three")]
     public void TestShotsTeachNoHabit()
     {
-        Assert.DoesNotContain(Everybody, played => played.Run.Shots.Take(5).Any(shot => shot.Points != 0));
+        var testShots = Everybody.SelectMany(played => played.Run.Shots.Take(5));
+        Assert.Equal([0], testShots.Select(shot => shot.Points).Distinct());
         Assert.DoesNotContain(Everybody, played =>
             played.Run.Shots[5].Chances.Any(chance => Math.Abs(chance - 1 / 3.0) > 1e-9));
     }
@@ -160,7 +161,7 @@ public class ClaimTests
     {
         Assert.DoesNotContain(ShotsThatCount, shot =>
             shot.Hit != (shot.Fired && Math.Abs(shot.End - shot.Aim) <= 128));
-        Assert.DoesNotContain(ShotsThatCount, shot => shot.Hit && shot.Points != 0);
+        Assert.Equal([0], ShotsThatCount.Where(shot => shot.Hit).Select(shot => shot.Points).Distinct());
     }
 
     [Fact(DisplayName = "The less he expects it, the more it pays: 1 in 3 gives 100 points, 1 in 10 210, 9 in 10 10")]

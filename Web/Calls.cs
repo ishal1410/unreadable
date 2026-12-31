@@ -18,6 +18,6 @@ public static partial class Calls
         Run.TestShots,
         Card.UnreadFrom,
         Card.UnreadableFrom,
-        Run.FirstPause,
+        Run.FirstPause
     ];
 }

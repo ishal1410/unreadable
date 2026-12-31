@@ -33,7 +33,7 @@ public class Run
     internal const double OneStep = 1.0 / 120;
 
     /// <summary>By how much the speed can change in a second, with a key down and without one.</summary>
-    private const double WithKey = 28_000, WithoutKey = 2_200;
+    private const double ChangeWithKey = 28_000, ChangeWithoutKey = 2_200;
 
     private const double FirstWarning = 0.8;
 
@@ -96,7 +96,7 @@ public class Run
     /// <summary>How the legs go on for a moment. To foresee a rhythm he lets them run ahead by the same rule.</summary>
     internal static (double X, double Speed) Walk(double x, double speed, int key, double seconds)
     {
-        var most = (key == 0 ? WithoutKey : WithKey) * seconds;
+        var most = (key == 0 ? ChangeWithoutKey : ChangeWithKey) * seconds;
         speed += Math.Clamp(key * TopSpeed - speed, -most, most);
         return (x + speed * seconds, speed);
     }
@@ -157,13 +157,13 @@ public class Run
 public class Shot
 {
     /// <summary>A key that was down for less was only tapped.</summary>
-    private const double Tap = 0.1;
+    private const double ShortestPress = 0.1;
 
     /// <summary>Whoever leaves the keys alone for so long wanted to stop.</summary>
-    private const double Rest = 0.2;
+    private const double ShortestRest = 0.2;
 
     /// <summary>A key that has pushed for so long in all was not pressed too late.</summary>
-    private const double Push = 0.45;
+    private const double ShortestPush = 0.45;
 
     /// <summary>Where on, stop and back begin and end, measured from the warning in its direction.</summary>
     private static readonly (double From, double To)[]
@@ -253,11 +253,11 @@ public class Shot
         // If you let go at once, the legs stand before stop begins. That is no turning back.
         if (Where == Place.Back) return _back > 0 ? Deed.Back : Deed.Stop;
 
-        var rested = _rest >= Rest;
+        var rested = _rest >= ShortestRest;
         var stopped = Moving && rested;
-        var stoodStill = rested && _on + _back < Tap;
+        var stoodStill = rested && _on + _back < ShortestPress;
         var pushed = _key == Direction ? _on : _back;
-        var tooLate = _key != 0 && _held >= Tap && pushed < Push;
+        var tooLate = _key != 0 && _held >= ShortestPress && pushed < ShortestPush;
 
         // Whoever ran and has stopped did something in time. A key that comes too late after that doesn't count.
         if (tooLate && !stopped) return Deed.Late;
