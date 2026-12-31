@@ -6,7 +6,6 @@ namespace Unreadable;
 /// </summary>
 internal class Reader(IReadOnlyList<Shot> shots)
 {
-    /// <summary>On, stop and back.</summary>
     private const int Places = 3;
 
     /// <summary>How many shots he looks back, and how many keys when he listens for a rhythm.</summary>
@@ -70,7 +69,6 @@ internal class Reader(IReadOnlyList<Shot> shots)
         if (key != _keys[^1].Key) _keys.Add((_now, key));
     }
 
-    /// <summary>How likely he thinks on, stop and back are.</summary>
     public double[] Chances(bool moving, int direction, double speed)
     {
         AskAll(moving, direction, speed);
@@ -119,7 +117,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
     private void AskAll(bool moving, int direction, double speed)
     {
         var last = shots.Count > 0 ? shots[^1] : null;
-        var next = Rhythm(moving, direction, speed);
+        var leadsTo = Rhythm(moving, direction, speed);
         var known = Math.Min(ShotsBack, shots.Count);
         _opinions.Clear();
 
@@ -127,7 +125,7 @@ internal class Reader(IReadOnlyList<Shot> shots)
         if (last != null) Ask(_after, new Moment(Moving: moving, Last: last.Where), Place.On);
         if (last != null) Ask(_answer, new Moment(Last: last.Where, Hit: last.Hit), Place.On);
         for (var ago = 1; ago <= known; ago++) Ask(_again[ago - 1], new Moment(), shots[^ago].Where);
-        if (next != null) Ask(_rhythm, new Moment(), next.Value);
+        if (leadsTo != null) Ask(_rhythm, new Moment(), leadsTo.Value);
     }
 
     private void Ask(Idea idea, Moment likeThis, Place from)
@@ -147,9 +145,10 @@ internal class Reader(IReadOnlyList<Shot> shots)
         for (var ahead = 0.0; ahead < Run.WarningToShot; ahead += step)
         {
             // Your hands haven't played this yet, so he takes what they did whole rounds earlier.
-            var then = _now + ahead;
-            while (then > _now) then -= round.Value;
-            (x, speed) = Run.Walk(x, speed, _keys.FindLast(key => key.At <= then).Key, step);
+            // One round after the other, because the last digit can decide which key that was.
+            var at = _now + ahead;
+            while (at > _now) at -= round.Value;
+            (x, speed) = Run.Walk(x, speed, _keys.FindLast(key => key.At <= at).Key, step);
         }
         return Shot.PlaceAt(x * direction, moving);
     }
@@ -161,25 +160,25 @@ internal class Reader(IReadOnlyList<Shot> shots)
         var (found, smallest) = (0, double.PositiveInfinity);
 
         // Backwards, because the later of two equal ones counts. Number 0 is no key of yours.
-        for (var then = last - 1; then >= Math.Max(1, last - KeysBack); then--)
+        for (var earlier = last - 1; earlier >= Math.Max(1, last - KeysBack); earlier--)
         {
-            if (_keys[then].Key != _keys[last].Key) continue;
+            if (_keys[earlier].Key != _keys[last].Key) continue;
 
-            var difference = Difference(then, last);
-            if (difference < smallest) (found, smallest) = (then, difference);
+            var difference = Difference(earlier, last);
+            if (difference < smallest) (found, smallest) = (earlier, difference);
         }
         return found == 0 ? null : _keys[last].At - _keys[found].At;
     }
 
     /// <summary>How differently the keys before were held, and how much longer the last one is down already.</summary>
-    private double Difference(int then, int last)
+    private double Difference(int earlier, int last)
     {
         var difference = 0.0;
         for (var before = 1; before <= KeysCompared; before++)
         {
-            difference += then - before > 0 ? Math.Abs(Held(last - before) - Held(then - before)) : Unheard;
+            difference += earlier - before > 0 ? Math.Abs(Held(last - before) - Held(earlier - before)) : Unheard;
         }
-        return difference + Math.Max(0, Held(last) - Held(then));
+        return difference + Math.Max(0, Held(last) - Held(earlier));
     }
 
     /// <summary>How long a key was down. The last one still is.</summary>

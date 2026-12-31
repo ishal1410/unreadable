@@ -42,8 +42,6 @@ public class Run
 
     private readonly List<Shot> _shots = [];
     private readonly Reader _reader;
-
-    /// <summary>The open one, if there is one.</summary>
     private Shot? _warning;
 
     /// <param name="startsAt">0 or less. You can walk from then on, but his first warning still comes at 0.8.</param>
@@ -60,6 +58,8 @@ public class Run
 
     /// <summary>As long as this is above 0 the clock stands still.</summary>
     public double Pause { get; private set; }
+
+    /// <summary>After the last shot this one never comes, because its shot would land after the end.</summary>
     public double NextWarning { get; private set; } = FirstWarning;
 
     /// <summary>The open warning. When its shot has landed it is also the last of Shots.</summary>
@@ -78,7 +78,7 @@ public class Run
 
         if (Pause > 0)
         {
-            Pause -= OneStep;
+            Pause = Math.Max(0, Pause - OneStep);
             return Happened.Nothing;
         }
 
@@ -137,7 +137,6 @@ public class Run
         return shot.Hit ? Happened.InPicture : Happened.NotInPicture;
     }
 
-    /// <summary>How long the clock stands still after a shot.</summary>
     private double PauseAfter(Shot shot)
     {
         var reads = _shots.Count(other => other is { Hit: true, Test: false });
@@ -200,11 +199,13 @@ public class Shot
     // Until the shot has landed this is 0 or false.
     public double End { get; private set; }
 
-    /// <summary>How far that is from the warning, in its direction.</summary>
+    /// <summary>How far the end is from the warning, in its direction.</summary>
     public double Far { get; private set; }
     public Place Where { get; private set; }
     public Deed Did { get; private set; }
     public bool Late => Did == Deed.Late;
+
+    /// <summary>You stand in the picture he took. In a test shot that is no READ.</summary>
     public bool Hit { get; private set; }
     public int Points { get; private set; }
 
@@ -218,7 +219,6 @@ public class Shot
         return far >= Range(Place.Stop, moving).From ? Place.Stop : Place.Back;
     }
 
-    /// <summary>What the keys do in one step while the warning is open.</summary>
     internal void Note(int key)
     {
         _held = key == _key ? _held + Run.OneStep : Run.OneStep;
@@ -250,8 +250,13 @@ public class Shot
         if (Where == Place.Back) return _back > 0 ? Deed.Back : Deed.Stop;
 
         var rested = _rest >= Rest;
+        var stopped = Moving && rested;
+        var stoodStill = rested && _on + _back < Tap;
         var pushed = _key == Direction ? _on : _back;
-        if (_key != 0 && _held >= Tap && pushed < Push && !(Moving && rested)) return Deed.Late;
-        return rested && (Moving || _on + _back < Tap) ? Deed.Stop : Deed.Near;
+        var tooLate = _key != 0 && _held >= Tap && pushed < Push;
+
+        // Whoever ran and has stopped did something in time. A key that comes too late after that doesn't count.
+        if (tooLate && !stopped) return Deed.Late;
+        return stopped || stoodStill ? Deed.Stop : Deed.Near;
     }
 }

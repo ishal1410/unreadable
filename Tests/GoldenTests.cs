@@ -90,6 +90,15 @@ public class GoldenTests
         Assert.Equal([-660.7222222222225, -448.6111111111094, -136.94444444444105], run.Latest.Middles);
     }
 
+    /// <summary>Another run of the prototype: you let go in the very step of the warning.</summary>
+    [Fact(DisplayName = "The rhythm he hears goes on from the key you have just changed and the speed you have")]
+    public void RhythmGoesOnFromNow()
+    {
+        var run = Walk(new Run(), (316, -1), (104, 1), (71, 0), (166, -1), (313, 0), (162, 1), (1, -1));
+        Assert.Equal(Happened.Warning, run.Step(0));
+        Assert.Equal([0.33333333333333337, 0.31333333333333335, 0.3533333333333334], run.Latest!.Chances);
+    }
+
     [Fact(DisplayName = "The legs run at full speed after 60 steps to the right")]
     public void LegsRun()
     {
@@ -134,9 +143,11 @@ public class GoldenTests
     [Fact(DisplayName = "An open warning says nothing yet about its shot, and then it is the last of the shots")]
     public void WarningBecomesShot()
     {
-        var run = Walk(new Run(), (205, 1));
+        // These hands are too late. So place, deed, late and hit all change when the shot lands.
+        var run = Walk(new Run(), (185, 0), (20, 1));
         var open = run.Latest;
         Assert.NotNull(open);
+        Assert.Equal(800, open.X);
         Assert.Empty(run.Shots);
         Assert.Equal((0.0, 0.0, Place.On, Deed.On), (open.End, open.Far, open.Where, open.Did));
         Assert.Equal((false, false, 0), (open.Late, open.Hit, open.Points));
@@ -144,7 +155,37 @@ public class GoldenTests
         run.Step(1);
         Assert.Same(open, run.Latest);
         Assert.Same(open, Assert.Single(run.Shots));
-        Assert.Equal(run.X, open.End);
+        Assert.Equal((run.X, run.X - 800, Place.Stop, Deed.Late), (open.End, open.Far, open.Where, open.Did));
+        Assert.Equal((true, true), (open.Late, open.Hit));
+        Assert.Equal(open.Time + 1.4, run.NextWarning);
+    }
+
+    /// <summary>The prototype says the same. The forty don't notice if such a border moves by a step.</summary>
+    [Fact(DisplayName = "One step decides between stop, late and near")]
+    public void OneStepDecidesTheDeed()
+    {
+        // The last key was only tapped, or it came too late.
+        Assert.Equal(Deed.Stop, DidAfter((194, 0), (12, 1)));
+        Assert.Equal(Deed.Late, DidAfter((193, 0), (13, 1)));
+
+        // The rest is too short for a stop, or just long enough.
+        Assert.Equal(Deed.Near, DidAfter((137, 1), (24, 0), (20, -1), (25, 1)));
+        Assert.Equal(Deed.Stop, DidAfter((137, 1), (25, 0), (20, -1), (24, 1)));
+
+        // The last key has pushed too little in all, or just enough. Two short rests don't make a long one.
+        Assert.Equal(Deed.Late, DidAfter((127, 1), (20, 0), (16, -1), (20, 0), (23, 1)));
+        Assert.Equal(Deed.Near, DidAfter((127, 1), (20, 0), (15, -1), (20, 0), (24, 1)));
+    }
+
+    [Fact(DisplayName = "A pause ends at 0, not below")]
+    public void PauseEndsAtZero()
+    {
+        // Whoever touches nothing stands in his first picture.
+        var run = Walk(new Run(), (206, 0));
+        Assert.Equal(0.15, run.Pause);
+
+        Walk(run, (19, 0));
+        Assert.Equal(0, run.Pause);
     }
 
     [Fact(DisplayName = "After the end a step reports nothing and changes nothing")]
@@ -166,6 +207,9 @@ public class GoldenTests
         }
         return run;
     }
+
+    /// <summary>For hands that stop with the first shot.</summary>
+    private static Deed DidAfter(params (int Steps, int Key)[] hands) => Walk(new Run(), hands).Shots.Single().Did;
 
     /// <summary>Plays the keys of a run again: what differs, in the order it happens, and how many shots fit.</summary>
     private static (List<string> Differences, int Fitting) Play(int number)
