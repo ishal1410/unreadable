@@ -14,7 +14,7 @@ This spec says what gets built, what stays out, and how each part is checked. Th
 2. The build has the show that runs by itself, the 45-second run, the line's view with his guess, the card with the replay, three letters, today's board, the staff page, three nights, the switches "Slower" and "Less motion", and play without a network.
 3. It has no turn in which the next in line shoots and no view with both sides next to each other. Some smaller things stay out too (section 3).
 4. The code is written new, in Rider, with every agent session in Air, from the first commit on. The prototype is the pattern: its design comes over, its code doesn't. Some data comes over too: forty recorded runs for the tests, three recorded pieces for the show, and the numbers and sentences the checks compare with.
-5. Those forty runs are enough to test the rules. They noticed all 73 faults that were put into the prototype's rules on purpose.
+5. Those forty runs test the rules. They noticed all 73 faults that were put into the prototype's rules on purpose. In C# they noticed 62 of 94, and small tests next to them 25 more (session 04).
 6. One list on the PC does three jobs: the board, the count of visitors and the eight-hour log. There is no server, and nothing is sent to anybody.
 7. Building alone can't close the entrant's own part (G11), the film (G9, C5), or what only people who have never seen the game can show (M4, C3).
 8. An almost empty page comes first: one call into C#, on the public link, then without a network. If that fails, this spec is wrong at its root.
@@ -303,6 +303,7 @@ People and machines will read this repo. The prototype is written as tightly as 
 | | What | Where | When |
 |---|---|---|---|
 | Forty runs | What every step reports, 13 numbers for each of 33 shots, and the card, compared to six decimals | `Tests` | Every commit |
+| What the forty can't show | His chances to the last digit, the borders between stop, late and near, a start before 0, the end of a pause and of a run | `Tests` | Every commit |
 | Card | Robots with many habits. Each sentence is counted again from what they did, and every kind of sentence turns up | `Tests` | Every commit |
 | Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in about 1 of 100 runs and is caught one time in three. Pressing any key without looking pays at least as well as choosing. A run ends within 60 s | `Tests` | Every commit |
 | The same forty runs through the six calls | The logarithm may differ from one machine to the next | `?check` | Every release |

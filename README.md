@@ -2,9 +2,9 @@
 
 A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, and a camera on three legs learns how you move. It takes its picture where it expects you to be 0.9 seconds later. Stay blurry.
 
-**It is still being built, so there is nothing to play yet.** So far [the page](https://ishal1410.github.io/unreadable/) only shows eight numbers that it gets from C#. Open it once, and after that it works without a network too. The repo also holds a test that reads forty recorded runs, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
+**It is still being built, so there is nothing to play yet.** So far [the page](https://ishal1410.github.io/unreadable/) only shows eight numbers that it gets from C#. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
-The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
+The idea, a prototype, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider, and the numbers the tests compare with come from that prototype. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
 Two files are Microsoft's: the service worker, which keeps the page for play without a network, and its stand-in for development. They come from the .NET project template, with one change. [THIRD-PARTY-NOTICES.txt](Web/wwwroot/THIRD-PARTY-NOTICES.txt) holds their licence and the notices for .NET, which the page carries too.
 
@@ -19,7 +19,7 @@ dotnet run --project Web              # the page, at http://localhost:5000
 dotnet format --verify-no-changes     # prints nothing if the layout of the code is right
 ```
 
-Today there is one test. It checks that the file of recorded runs is complete. The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
+The tests play the forty recorded runs step by step and compare 13 numbers for each of the 1,320 shots. A few small ones check what those runs can't show. The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
 
 1. C# gives the right eight numbers.
 2. Every file it needs without a network is there and is the right one.
@@ -37,7 +37,7 @@ Then open `http://127.0.0.1:8420/?check`. The long setting in the first line giv
 
 ## How it goes online
 
-A push doesn't change the page. GitHub only runs the test and the four checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
+A push doesn't change the page. GitHub only runs the tests and the four checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
 
 ```powershell
 gh workflow run pages.yml
@@ -47,7 +47,7 @@ gh workflow run pages.yml
 
 | | |
 |---|---|
-| `Rules/` | C#, the game without a picture. So far only eight numbers |
+| `Rules/` | C#, the game without a picture. The card at the end of a run is still missing |
 | `Web/` | The page, and the C# it can call |
 | `Tests/` | The tests, and `golden.json` with the forty recorded runs |
 | [docs/SPEC.md](docs/SPEC.md) | What has to be true when it is done, and how that gets checked |
