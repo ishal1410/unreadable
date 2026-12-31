@@ -8,7 +8,7 @@ namespace Unreadable;
 /// </summary>
 public class CardTests
 {
-    private const string PicksAtRandom = "picks at random", TwoKeys = "two keys, 1.1 s and 1.4 s";
+    internal const string PicksAtRandom = "picks at random", TwoKeys = "two keys, 1.1 s and 1.4 s";
 
     /// <summary>So many runs everybody plays, always with the same dice.</summary>
     private const int RunsEach = 40;
@@ -74,7 +74,7 @@ public class CardTests
     /// Who plays. Those from the tenth on are here for what the others never show: a word, a line about next time,
     /// a single exception, or a sentence that hangs on a small part of a rule.
     /// </summary>
-    private static readonly Dictionary<string, Hands> Players = new()
+    internal static readonly Dictionary<string, Hands> Players = new()
     {
         [PicksAtRandom] = Decides((_, dice) => Any(dice)),
         ["never does the same twice"] = Decides((run, dice) => Any(dice, but: Last(run)?.Did)),
@@ -113,7 +113,7 @@ public class CardTests
         player => new Lazy<(SecondCount, Card)[]>(() => PlayAll(player.Value)));
 
     /// <summary>Somebody's hands: which key is down in each step, as long as the run goes on.</summary>
-    private delegate IEnumerable<int> Hands(Run run, Random dice);
+    internal delegate IEnumerable<int> Hands(Run run, Random dice);
 
     public static TheoryData<int, int, string> RecordedSentences()
     {
@@ -313,7 +313,7 @@ public class CardTests
     }
 
     /// <summary>Hands that hold a key until the next warning. Some time after it they do what they choose.</summary>
-    private static Hands Decides(Func<Run, Random, Deed> choose, double soonest = 0.2, double latest = 0.5)
+    internal static Hands Decides(Func<Run, Random, Deed> choose, double soonest = 0.2, double latest = 0.5)
     {
         return Keys;
 
@@ -365,7 +365,7 @@ public class CardTests
         }
     }
 
-    private static Deed Any(Random dice, Deed? but = null)
+    internal static Deed Any(Random dice, Deed? but = null)
     {
         Deed[] moves = [.. SecondCount.Moves.Where(move => move != but)];
         return moves[dice.Next(moves.Length)];

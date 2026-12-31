@@ -43,7 +43,7 @@ An aim trainer turned around: you are the target. For 45 seconds a camera on thr
 | A fan | "I pressed a key and was playing. After 45 seconds I know what gave me away, and I want to try something else." |
 | Somebody in line | "I saw it coming, and the player didn't." |
 | Staff | "I opened it in the morning. One click takes a name off. I didn't touch it otherwise." |
-| A judge alone at a laptop | Within 40 seconds of the first key press the judge has seen that the picture stood there before the player did. The first READ came after 14 seconds in the middle case, and by 25 for nine of ten robot players (prototype) |
+| A judge alone at a laptop | Within 40 seconds of the first key press the judge has seen that the picture stood there before the player did. For a robot that picks at random after half a second, the first READ comes after 17 seconds in the middle case, and within 34 for nine of ten. A habit brings it sooner |
 
 Whether it is fun is open. So far only the entrant and a robot have played the prototype. This spec can make the entry complete, but it can't make it fun.
 
@@ -62,9 +62,9 @@ Everything is drawn and played by the page's own code.
 1. ◀ and ▶ run, letting go stops. The forest has no ends.
 2. He warns you, and 0.9 seconds later the shot lands. By then you have run on, stopped or turned back. These are the three places, seen from where you were at the warning.
 3. At the warning he gives each place a chance. He has 16 simple ideas about you, for example what you do most, what you do after a READ, the same as some shots ago, or your rhythm on the keys. He trusts each one as far as it has been right about you.
-4. He takes a picture when one place has at least half the chances. Each time he doesn't, he asks for a little less, and after five shots without a picture he takes one at his best guess.
+4. He takes a picture when one place has at least half the chances. Each time he doesn't, he asks for a little less, down to 36 in 100, and after five shots without a picture he takes one at his best guess.
 5. READ means that he took a picture and you stand in it. It pays nothing. Every other shot pays, even when he took no picture: the less he expected you where you are, the more. One chance in three gives 100 points, one in ten 210, nine in ten 10.
-6. The first five shots are test shots. They show you how it works, pay nothing and teach him nothing. The other 28 count.
+6. The first five shots are test shots. They show you how it works and pay nothing. After them he still gives each place one chance in three, whatever you did. He only remembers how far your legs carried you. The other 28 count.
 7. The last word on the card goes by points: READ below 2,000, UNREADABLE from 2,600, UNREAD between them.
 8. He forgets you between runs.
 
@@ -305,7 +305,7 @@ People and machines will read this repo. The prototype is written as tightly as 
 | Forty runs | What every step reports, 13 numbers for each of 33 shots, and the card, compared to six decimals | `Tests` | Every commit |
 | What the forty can't show | His chances to the last digit, the borders between stop, late and near, a start before 0, the end of a pause and of a run | `Tests` | Every commit |
 | Card | Robots with many habits. Each sentence is counted again from what they did, and every kind of sentence turns up | `Tests` | Every commit |
-| Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in about 1 of 100 runs and is caught one time in three. Pressing any key without looking pays at least as well as choosing. A run ends within 60 s | `Tests` | Every commit |
+| Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in about 1 of 100 runs and is in one picture of three. Pressing any key without looking pays no less than picking at random after half a second. A run ends within 60 s. The name of each test in `ClaimTests.cs` is the claim | `Tests` | Every commit |
 | The same forty runs through the six calls | The logarithm may differ from one machine to the next | `?check` | Every release |
 | S1 to S15 as marked | On a canvas that writes down what it is asked to draw, with the line's window and other window sizes in frames | `?check` | Every release |
 | A hundred runs in a row | Every one starts from the same state, whether it comes from the show or from the board | `?check` | Every release |
