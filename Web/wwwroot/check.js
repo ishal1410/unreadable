@@ -18,7 +18,8 @@ const checks = {
   },
 
   async 'The numbers of a run and its shots fit together'() {
-    const { rules: { newRun, step, drop }, numbers: { wait, length, tests }, recorded } = await rulesAndRuns();
+    const { rules, numbers: { wait, length, tests }, recorded } = await rulesAndRuns();
+    const { newRun, step, drop, oneStep } = rules;
 
     // Not from 0, so that a start that never reaches C# is noticed too.
     const run = newRun(-1);
@@ -27,7 +28,7 @@ const checks = {
     // that step tells whether it was right.
     const fresh = { ...run };
     step(run, 0);
-    same(run, { ...fresh, time: fresh.time + 1 / 120 });
+    same(run, { ...fresh, time: fresh.time + oneStep });
     let number = 0;
     do {
       number++;
@@ -40,7 +41,7 @@ const checks = {
       const landed = landings.includes(happened);
 
       // In a pause the clock and the legs stand still.
-      const seconds = before.pause > 0 ? 0 : 1 / 120;
+      const seconds = before.pause > 0 ? 0 : oneStep;
       same({ step: number, time, x, dir, points, pause, next, over, warning: happened === 'warning' }, {
         step: number,
         time: before.time + seconds,
@@ -49,7 +50,7 @@ const checks = {
         points: shots.reduce((sum, landedShot) => sum + landedShot.points, 0),
 
         // Only the rules know how long he pauses after a shot and when he warns again.
-        pause: landed ? pause : Math.max(0, before.pause - 1 / 120),
+        pause: landed ? pause : Math.max(0, before.pause - oneStep),
         next: landed ? next : before.next,
         over: time >= length,
 
@@ -97,6 +98,90 @@ const checks = {
 
     // The page never needs more at once: the player's run, the show, the look back and the replay.
     playAgain(rules, recorded[0], recorded[10], recorded[20], recorded[30]);
+  },
+
+  async 'Every letter and digit has its strokes'() {
+    const { canvas, tape } = await drawing();
+    const signs = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'];
+    const strokes = signs.map(sign => inWords(ordersFor(canvas, () => tape(sign, 0, 0, 60))));
+    const missing = signs.filter((_, i) => !strokes[i].includes('"fill"'));
+    if (missing.length) throw new Error(`Nothing is drawn for ${missing.join(' ')}`);
+
+    // O and 0 are the same strips of tape, and so are S and 5.
+    const different = new Set(strokes).size;
+    if (different !== 34) throw new Error(`${different} different ones instead of 34`);
+  },
+
+  async 'His picture is as wide as what counts'() {
+    const { rules: { newRun, step, drop }, numbers: { half }, recorded } = await rulesAndRuns();
+    const { canvas, newScene, moveScene, drawRun } = await drawing();
+    const run = newRun(0);
+    const scene = newScene(run);
+    const looks = new Map();
+    for (let number = 1; !run.over; number++) {
+      const happened = step(run, keyAt(recorded[37], number));
+      moveScene(scene, happened);
+
+      // His guess stands up for the line, and the picture of a shot is a little too large at first. So both need a
+      // moment until they are at rest. Only a READ isn't waited for, because he picks that one up at once.
+      const { test } = run.shot ?? run.shots.at(-1) ?? {};
+      if (happened === 'warning' && run.shot.sure) looks.set(number + 36, 'line');
+      if (happened === 'in' || happened === 'out') looks.set(number + (happened === 'in' && !test ? 0 : 18), 'player');
+      if (!looks.has(number)) continue;
+
+      const { aim } = run.shot ?? run.shots.at(-1);
+      const photos = photosIn(canvas, ordersFor(canvas, () => drawRun(scene, looks.get(number))));
+
+      // The stage draws a run at 0.92 of its own units, with the place that the scene looks at in the middle.
+      const wanted = { width: 2 * half * 0.92, middle: 800 + (aim - scene.view) * 0.92 };
+      same({ step: number, photos: photos.map(inTenths) }, { step: number, photos: [inTenths(wanted)] });
+    }
+    const wantedLooks = run.shots.filter(shot => shot.fired).length + run.shots.filter(shot => shot.sure).length;
+    same(looks.size, wantedLooks);
+    drop(run);
+  },
+
+  async "The player's picture is the same whatever he expects"() {
+    const { rules: { newRun, step, drop }, recorded } = await rulesAndRuns();
+    const { canvas, newScene, moveScene, drawRun } = await drawing();
+    const picture = (scene, side) => inWords(ordersFor(canvas, () => drawRun(scene, side)));
+    let moments = 0;
+    for (const file of [recorded[0], recorded[12], recorded[37]]) {
+      // The same keys twice. In the second run he expects something else at every warning, until the shot lands.
+      const plays = [0, 1].map(() => newRun(0)).map(run => ({ run, scene: newScene(run) }));
+      const [real, other] = plays;
+      for (let number = 1; real.run.time < 40; number++) {
+        for (const { run, scene } of plays) {
+          const happened = step(run, keyAt(file, number));
+          if (run === other.run && happened === 'warning' && !run.shot.test) expectSomethingElse(run.shot);
+          moveScene(scene, happened);
+        }
+        if (number % 14 || !real.run.shot || real.run.shot.test) continue;
+        moments++;
+        const isSame = side => picture(real.scene, side) === picture(other.scene, side);
+        if (!isSame('player')) throw new Error(`${file.name}, step ${number}: the player sees a difference`);
+        if (isSame('line')) throw new Error(`${file.name}, step ${number}: the line sees none`);
+      }
+      for (const { run } of plays) drop(run);
+    }
+    if (moments < 300) throw new Error(`Only ${moments} moments`);
+  },
+
+  async 'Whoever opens the page sees the stage'() {
+    const page = await openPage();
+
+    // Kept copies have a canvas of their own that isn't on the page.
+    const orders = page.drawn.filter(({ canvas }) => canvas.isConnected);
+    const stage = inWords(orders);
+
+    // Only his button is so red, only your fur is so brown, and only the sky is as large as the stage.
+    const signs = { he: '"#FF1F1F"', you: '"#4A2112"', sky: '0,0,1600,900' };
+    const missing = Object.keys(signs).filter(name => !stage.includes(signs[name]));
+    if (missing.length) throw new Error(`Not on the stage: ${missing.join(', ')}`);
+
+    // Before the first step the points are the only word.
+    same(orders.filter(({ name }) => name === 'fillText').map(({ values: [word] }) => word), ['0']);
+    page.frameElement.remove();
   },
 
   async 'Every file of the offline list is there and is the right one'() {
@@ -310,8 +395,139 @@ function compare(place, values, recorded) {
   });
 }
 
+/**
+ * Puts things in the place of the browser's own, so that the checks see what a page does. So far it is the canvas: it
+ * paints nothing and writes down what it is asked to draw. Places and the width of words are the real ones.
+ */
+function standIns(page, whenDrawn = () => {}) {
+  page.drawn = [];
+  const pen = page.CanvasRenderingContext2D.prototype;
+  const { getTransform } = pen;
+  const paints = /^(fill|stroke|drawImage)/;
+  const names = new WeakMap();
+  const inWord = value => {
+    if (typeof value !== 'object') return value;
+    if (!names.has(value)) names.set(value, `image ${page.drawn.length}`);
+    return names.get(value);
+  };
+
+  // A light is known by its colours, or nobody would notice that his eye turns red when he is sure.
+  const light = page.CanvasGradient.prototype;
+  const { addColorStop } = light;
+  light.addColorStop = function (...stop) {
+    names.set(this, `${names.get(this) ?? 'light'} ${stop.join(' ')}`);
+    addColorStop.apply(this, stop);
+  };
+  const write = (context, name, values) => {
+    // A real canvas says nothing about this and just leaves the piece out.
+    if (values.includes(NaN) || values.includes(undefined)) throw new Error(`${name} was given ${values.join(', ')}`);
+    const at = paints.test(name) ? getTransform.call(context) : null;
+    page.drawn.push({ canvas: context.canvas, name, values: values.map(inWord), at });
+    whenDrawn();
+  };
+  for (const [name, { get, set, value }] of Object.entries(Object.getOwnPropertyDescriptors(pen))) {
+    if (set) {
+      Object.defineProperty(pen, name, {
+        get,
+        set(given) {
+          write(this, name, [given]);
+          set.call(this, given);
+        },
+      });
+    } else if (typeof value === 'function' && name !== 'constructor') {
+      pen[name] = function (...values) {
+        write(this, name, values);
+        return paints.test(name) ? undefined : value.apply(this, values);
+      };
+    }
+  }
+}
+
+/** The page as a visitor opens it, in a frame. It is given back as soon as it has drawn something. */
+function openPage() {
+  const frame = document.createElement('iframe');
+  Object.assign(frame, { src: 'index.html', width: 1280, height: 720 });
+  return new Promise((done, fail) => {
+    // The first script of index.html calls this, before anything else of the page runs.
+    window.standIns = page => {
+      standIns(page, () => done(page));
+      page.addEventListener('error', ({ message }) => fail(new Error(message ?? 'A file is missing')), true);
+    };
+    frame.addEventListener('load', () => frame.contentWindow.drawn || fail(new Error('It never called standIns')));
+    document.body.append(frame);
+
+    // The page itself has no timer, but without one here a page that never draws would hold up all checks.
+    setTimeout(() => fail(new Error('It has drawn nothing for a minute')), 60_000);
+  });
+}
+
+/** Everything that draws, and a canvas for it. */
+async function drawing() {
+  const look = await import('./look.js');
+  const canvas = document.createElement('canvas');
+  look.stage(canvas);
+  look.setNight('cloud9');
+  return { ...look, canvas };
+}
+
+/** What this canvas is asked to draw. What goes onto other canvases are copies that are kept for later. */
+function ordersFor(canvas, draw) {
+  window.drawn.length = 0;
+  draw();
+  return window.drawn.filter(order => order.canvas === canvas);
+}
+
+function inWords(orders) {
+  return JSON.stringify(orders.map(({ name, values }) => [name, ...values]));
+}
+
+/** The photos that are larger than those on the line, in units of the stage. A photo is 1.34 times as high as wide. */
+function photosIn(canvas, orders) {
+  const unit = canvas.width / 1600;
+  return orders
+    .filter(({ name, values: [, , , w, h] }) => name === 'drawImage' && Math.abs(h / w - 1.34) < 0.01)
+    .map(({ values: [, x, y, w, h], at }) => ({
+      width: w * Math.hypot(at.a, at.b) / unit,
+      middle: (at.a * (x + w / 2) + at.c * (y + h / 2) + at.e) / unit,
+    }))
+    .filter(({ width }) => width > 100);
+}
+
+function inTenths({ width, middle }) {
+  return { width: width.toFixed(1), middle: middle.toFixed(1) };
+}
+
+/** Another guess, sure instead of not sure, other chances, and his picture somewhere else. */
+function expectSomethingElse(shot) {
+  const further = 300;
+  Object.assign(shot, {
+    guess: shot.guess === 'on' ? 'back' : 'on',
+    sure: !shot.sure,
+    fired: !shot.fired,
+    chance: { on: 0.1, stop: 0.3, back: 0.6 },
+    middle: { on: shot.middle.on + further, stop: shot.middle.stop + further, back: shot.middle.back + further },
+    aim: shot.aim + further,
+  });
+}
+
+/** One picture of a recorded run, to lay it beside the design. Runs count from 0, steps from 1. */
+export async function showMoment(number, last, side, night) {
+  const { rules: { newRun, step }, recorded } = await rulesAndRuns();
+  const { stage, setNight, newScene, moveScene, drawRun } = await import('./look.js');
+  const canvas = document.querySelector('canvas');
+  document.body.replaceChildren(canvas);
+  stage(canvas);
+  setNight(night);
+  const run = newRun(0);
+  const scene = newScene(run);
+  for (let n = 1; n <= last; n++) moveScene(scene, step(run, keyAt(recorded[number], n)));
+  drawRun(scene, side);
+  document.title = `Run ${number}, step ${last}, ${side}, ${night}`;
+}
+
 /** A check that can't look gives back the reason. The sum goes into the title, where a script outside can read it. */
 export async function runChecks() {
+  standIns(window);
   const list = document.createElement('ol');
   document.body.replaceChildren(list, document.querySelector('#offline'));
   const failed = [];

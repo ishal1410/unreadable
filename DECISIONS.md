@@ -28,6 +28,7 @@ The last column holds what the entrant typed, unchanged. Three dots mean that th
 | Jan 1, 2027, 12:28 AM | Told the agent to go on | "resume jetbrains" |
 | Jan 1, 2027, 12:56 AM | Let the speed be measured on battery and the work be committed. That is how the agent read it. Its own line before had been "Speed test and commit wait until you plug in the PC." When the measuring began, the PC was plugged in again | "doit" |
 | Jan 1, 2027, 1:28 AM | Later builds of the page may go online without a question each time. The question had been open since Dec 31 | "publish without asking" |
+| Jan 1, 2027, 3:42 AM | Wanted the work to stop when the stage is done | "once task 9 dont then stop" |
 
 ## Proposed or decided by an AI agent
 

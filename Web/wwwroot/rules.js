@@ -12,6 +12,12 @@ const numberOf = new WeakMap();
 
 let started, runtime, calls, beginning;
 
+/** What the rules own, for whoever draws. It is there as soon as ready() has come back. */
+export let numbers;
+
+/** So many seconds does one step play. No call gives this number, but ?check compares it with what C# does. */
+export const oneStep = 1 / 120;
+
 /**
  * Starts C# and gives the numbers that the rules own. Whoever asks again gets the same promise, because a second start
  * while C# is still starting breaks both.
@@ -36,7 +42,8 @@ async function start() {
   drop(unseen);
 
   const [wait, half, speed, length, tests, unread, unreadable, pause] = calls.Constants();
-  return { wait, half, speed, length, tests, unread, unreadable, pause };
+  numbers = { wait, half, speed, length, tests, unread, unreadable, pause };
+  return numbers;
 }
 
 /** With a start before 0 you can already walk, but his first warning comes no sooner. */
@@ -46,10 +53,10 @@ export function newRun(startsAt) {
   return run;
 }
 
-/** Plays 1/120 s with the key that is down: -1 for left, 1 for right, 0 for none. Gives back one of the reports. */
+/** Plays one step with the key that is down: -1 for left, 1 for right, 0 for none. Gives back one of the reports. */
 export function step(run, key) {
   const [report, time, x, speed, dir, points, pause, next, over] = calls.Step(numberOf.get(run), key);
-  Object.assign(run, { time, x, speed, dir, points, pause, next, over: over === 1 });
+  Object.assign(run, { key, time, x, speed, dir, points, pause, next, over: over === 1 });
   const happened = reports[report];
   if (happened === 'warning') run.shot = latestShot(run);
   if (['in', 'out', 'none'].includes(happened)) {

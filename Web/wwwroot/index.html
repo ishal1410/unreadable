@@ -6,19 +6,57 @@
   <title>UNREADABLE</title>
   <!-- Without this line the browser asks for favicon.ico, and online that lies outside the page's own folder. -->
   <link rel="icon" href="data:,">
+  <script>
+    // ?check opens this page in a frame and puts things in the place of the browser's own. Before anything else runs.
+    if (frameElement) parent.standIns?.(window);
+  </script>
+  <style>
+    body {
+      margin: 0;
+      background: #17131A;
+      color: #fff;
+      font: 600 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: min(100vw, 100vh * 16 / 9);
+      aspect-ratio: 16 / 9;
+      margin: auto;
+    }
+    footer {
+      position: fixed;
+      bottom: 0;
+      left: 12%;
+    }
+    p {
+      margin: 0 0 6px;
+    }
+  </style>
 </head>
 <body>
-  <h1>UNREADABLE</h1>
-  <p>It is still being built. So far this page only shows the eight numbers that it gets from C#.</p>
-  <pre>Waiting for C#.</pre>
-  <p id="offline"></p>
+  <canvas role="img" aria-label="A camera on three legs, and you as Bigfoot in front of a cheering crowd"></canvas>
+  <footer>
+    <p>It is still being built, so there is nothing to play yet.</p>
+    <p id="offline"></p>
+  </footer>
   <script type="module">
-    const check = new URLSearchParams(location.search).has('check');
+    const params = new URLSearchParams(location.search);
+    const check = params.has('check');
     const offline = document.querySelector('#offline');
 
     if (!check) {
-      const { ready } = await import('./rules.js');
-      document.querySelector('pre').textContent = JSON.stringify(await ready(), null, 2);
+      const { ready, newRun } = await import('./rules.js');
+      const { stage, setNight, newScene, drawRun } = await import('./look.js');
+      await ready();
+      stage(document.querySelector('canvas'));
+      setNight('cloud9');
+      const scene = newScene(newRun(0));
+      // At 0 both of them blink, and so far this picture stands still.
+      scene.clock = 1;
+      const draw = () => drawRun(scene, 'player');
+      draw();
+      // A canvas is empty after its size has changed.
+      addEventListener('resize', draw);
     }
 
     // With a service worker the page comes out of its store, even while a newer build is online.
@@ -27,8 +65,9 @@
     window.game = { build };
 
     if (check) {
-      const { runChecks } = await import('./check.js');
-      await runChecks();
+      const { runChecks, showMoment } = await import('./check.js');
+      const moment = params.get('moment');
+      await (moment ? showMoment(...moment.split(',')) : runChecks());
     }
 
     const tell = text => { offline.textContent = `Build ${build}. ${text}`; };
