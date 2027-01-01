@@ -160,8 +160,8 @@ const checks = {
     const second = afterHundred();
     if (second <= first) return;
 
-    // Dropped runs need a little more at first too, and the browser hands out whole pieces. A third hundred decides,
-    // because runs that pile up fill another piece.
+    // Dropped runs need a little more at first too, and the browser hands out whole pieces. So a third hundred decides.
+    // If at least every second run piles up, that fills another piece. If only every third does, this stays green.
     const third = afterHundred();
     if (third <= second) return;
     throw new Error(`After each hundred C# holds ${first}, ${second} and ${third} bytes`);
