@@ -14,7 +14,7 @@ This spec says what gets built, what stays out, and how each part is checked. Th
 2. The build has the show that runs by itself, the 45-second run, the line's view with his guess, the card with the replay, three letters, today's board, the staff page, three nights, the switches "Slower" and "Less motion", and play without a network.
 3. It has no turn in which the next in line shoots and no view with both sides next to each other. Some smaller things stay out too (section 3).
 4. The code is written new, in Rider, with every agent session in Air, from the first commit on. The prototype is the pattern: its design comes over, its code doesn't. Some data comes over too: forty recorded runs for the tests, three recorded pieces for the show, and the numbers and sentences the checks compare with.
-5. Those forty runs test the rules. They noticed all 73 faults that were put into the prototype's rules on purpose. In C# they noticed 62 of 94, and small tests next to them 25 more (session 04). Of 101 faults in and around the card they noticed 70, the second count 27 more and small tests 3 more (session 05). What the texts claim about the rules has tests of its own, and they noticed 31 of 31 (session 06).
+5. Those forty runs test the rules. They noticed all 73 faults that were put into the prototype's rules on purpose. In C# they noticed 62 of 94, and small tests next to them 25 more (session 04). Of 101 faults in and around the card they noticed 70, the second count 27 more and small tests 3 more (session 05). What the texts claim about the rules has tests of its own, and they noticed 31 of 31 (session 06). The page plays the forty once more through the six calls, and its checks noticed 47 of 47 faults on the way from C# to JavaScript (session 07).
 6. One list on the PC does three jobs: the board, the count of visitors and the eight-hour log. There is no server, and nothing is sent to anybody.
 7. Building alone can't close the entrant's own part (G11), the film (G9, C5), or what only people who have never seen the game can show (M4, C3).
 8. An almost empty page comes first: one call into C#, on the public link, then without a network. If that fails, this spec is wrong at its root.
@@ -209,7 +209,7 @@ The settings all projects share are in `Directory.Build.props`. `Web` also needs
 | What he expects and what he learns | Pictures, motion, sound, the words during a run |
 | The last word, the habits, the card's sentences | What comes after what, the day's list, the two windows, the staff page |
 
-**The six calls** are the only border between the two. So far only the first one exists.
+**The six calls** are the only border between the two.
 
 | Call | Gives back |
 |---|---|
@@ -218,7 +218,7 @@ The settings all projects share are in `Directory.Build.props`. `Web` also needs
 | `double[] Step(int run, int key)` | 9 numbers: what happened, time, place, speed, direction, points, pause left, next warning, over |
 | `double[] Shot(int run)` | 22 numbers about the current or last shot, asked for only after a warning or a shot |
 | `string[] Card(int run)` | Last word, points, sharp, taken, and the card's three sentences |
-| `void Drop(int run)` | |
+| `void Drop(int run)` | C# forgets the run. Its number is never given again |
 
 "What happened" is 0 for nothing, 1 for a warning, 2 when you are in his picture, 3 when you are not, 4 for no picture, 5 when the run is over. Whether a hit was only a test shot stands in `Shot`.
 
@@ -274,7 +274,7 @@ Web/
     service-worker.js, service-worker.published.js
     THIRD-PARTY-NOTICES.txt  the MIT text for Microsoft's two files and for .NET, which the page carries
 Tests/                       xUnit
-  golden.json                the forty recorded runs
+  golden.json                the forty recorded runs. Each build copies them into the page for ?check
   GoldenTests.cs  CardTests.cs  SecondCount.cs  ClaimTests.cs
 docs/
   SPEC.md                    this file
@@ -306,7 +306,8 @@ People and machines will read this repo. The prototype is written as tightly as 
 | What the forty can't show | His chances to the last digit, the borders between stop, late and near, a start before 0, the end of a pause and of a run | `Tests` | Every commit |
 | Card | Robots with many habits. Each sentence is counted again from what they did, and every kind of sentence turns up | `Tests` | Every commit |
 | Claims | What the page or a text says about the rules, each with a test: a fixed pattern ends on READ. Somebody who picks at random ends on READ in 2 of 100 runs at most. Such a player is in one picture of three, or in four of ten after half a second to react. Pressing any key without looking pays no less than picking at random after half a second. A run ends within 60 s. The name of each test in `ClaimTests.cs` is the claim | `Tests` | Every commit |
-| The same forty runs through the six calls | The logarithm may differ from one machine to the next | `?check` | Every release |
+| The same forty runs through the six calls | The logarithm may differ from one machine to the next. In Chrome, Edge, Firefox and WebKit on the PC it is built on they come out the same (session 07) | `?check` | Every release |
+| The six calls themselves | The numbers of a run and its shots fit together in every step. Four runs in turn come out the same as one by one. A dropped run takes no more steps, and hundreds of runs don't take more and more memory | `?check` | Every release |
 | S1 to S15 as marked | On a canvas that writes down what it is asked to draw, with the line's window and other window sizes in frames | `?check` | Every release |
 | A hundred runs in a row | Every one starts from the same state, whether it comes from the show or from the board | `?check` | Every release |
 | Every file of the offline list | It is there and has the fingerprint given there. With one wrong file nothing is stored | `?check` | Every release |
@@ -407,9 +408,8 @@ What stands in quotation marks comes from the contest's [rules] and [specifics],
 
 | Question | What settles it | What hangs on it |
 |---|---|---|
-| Does Rider stop in the JavaScript of a running page? In its C# it does (session 06). In the JavaScript it didn't on the first load. The rest of what part `start` had to settle is answered: C# runs in the browser, on the link and without a network, and a first visit loads 1.71 MB | A breakpoint, set by hand in Rider | Little. The rules can be debugged as tests |
-| Do the forty runs give the same numbers in the browser? | `?check` | Part `rules` |
-| Is C# in the browser quick enough? In JavaScript a whole run takes 1.2 ms in the middle case (prototype). Even fifty times slower, joining late would take 60 ms | A timer in the published page | S7, S16 |
+| Does Rider stop in the JavaScript of a running page? In its C# it does (session 06). In the JavaScript it didn't on the first load. The rest of what part `start` had to settle is answered: C# runs in the browser, on the link and without a network, and a first visit loads 1.77 MB, and 0.05 MB more in the background (session 07) | A breakpoint, set by hand in Rider | Little. The rules can be debugged as tests |
+| Is C# in the browser quick enough when the page also draws and plays sound? The rules alone are (session 07): with half the processor busy a whole run takes 0.1 s, joining late 0.17 s at most, and no step of a first run more than 3 ms. With the processor slowed to a quarter joining late took up to 2.2 s | Frames counted in both windows | S7, S16 |
 | How much memory do two windows take, and does it grow? | The eight hours | M2, M5 |
 | Is it fun, and does anybody understand "Run to your letter. Then hold still."? | People | M3, M4, C3 |
 | What does a Cloud9 or JetBrains stand look like? | Nobody here can tell | The third assumption |

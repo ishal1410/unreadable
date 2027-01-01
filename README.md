@@ -25,14 +25,19 @@ Then eighteen players with different habits play forty runs each. A second count
 
 What these texts claim about the rules is tested too, for example that a fixed pattern ends on READ. In [ClaimTests.cs](Tests/ClaimTests.cs) the name of each test is the claim. Numbers marked "prototype" are the exception, because nothing in this repo can show them.
 
-The page tests itself at `http://localhost:5000/?check`, and so far it has four checks:
+The page tests itself at `http://localhost:5000/?check`. So far it has nine checks. Together they take 10 to 30 seconds on the PC it is built on:
 
 1. C# gives the right eight numbers.
-2. Every file it needs without a network is there and is the right one.
-3. After one visit the browser has stored these files.
-4. It asks only for its own files.
+2. The numbers of a run and its shots fit together, step by step.
+3. C# forgets a run as soon as the page drops it.
+4. Four runs played in turn come out the same as one by one.
+5. Every file it needs without a network is there and is the right one.
+6. After one visit the browser has stored these files.
+7. The forty recorded runs come out the same in the browser.
+8. Hundreds of runs don't take more and more memory.
+9. It asks only for its own files.
 
-The development server can only do the first. The other three need the page as it goes online, and any small web server, for example Python's:
+The development server can't do 5, 6 and 9. They need the page as it goes online, and any small web server, for example Python's:
 
 ```powershell
 dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"
@@ -43,7 +48,7 @@ Then open `http://127.0.0.1:8420/?check`. The long setting in the first line giv
 
 ## How it goes online
 
-A push doesn't change the page. GitHub only runs the tests and the four checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
+A push doesn't change the page. GitHub only runs the tests and the page's own checks. Somebody has to start [the workflow](.github/workflows/pages.yml) by hand to put the page online, and it stops if anything is red:
 
 ```powershell
 gh workflow run pages.yml

@@ -18,4 +18,13 @@
     <ProjectReference Include="..\Rules\Rules.csproj" />
   </ItemGroup>
 
+  <!-- ?check plays the recorded runs again. A copy, because the development server doesn't find a linked file. -->
+  <Target Name="CopyRecordedRuns" BeforeTargets="BeforeBuild">
+    <Copy SourceFiles="..\Tests\golden.json" DestinationFolder="wwwroot" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <!-- In a fresh clone the build has listed the page's files before the copy is there. -->
+      <Content Include="wwwroot\golden.json" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
