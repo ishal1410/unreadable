@@ -1,6 +1,6 @@
-// Everything that is drawn in a run: the forest, the camera on three legs, Bigfoot, the photos and the letters of tape.
-// All of it is code, there is no picture file. The whole comes first and its parts after it, down to the pen and the
-// curves at the end.
+// Everything that is drawn: the forest, the camera on three legs, Bigfoot, the photos and the letters of tape. And
+// everything that is heard. All of it is code, there is no picture file and no sound file. The whole comes first and
+// its parts after it, down to the pen and the curves. The sounds are at the end.
 //
 // Lengths are in units of the stage, 1600 wide and 900 high with y down. Times are in seconds, angles in radians.
 // "You" are Bigfoot, "he" is the camera, and "the line" are the people who wait and see what he expects.
@@ -63,6 +63,9 @@ const nights = {
     jump: 20,
   },
 };
+
+/** The names of all nights, for the checks. */
+export const nightNames = Object.keys(nights);
 
 // ---- The stage ----
 
@@ -134,10 +137,13 @@ function kept(name, w, h, draw) {
 // ---- The scene: what moves at every step ----
 
 const signs = {
+  // The digit stands beside it. Without the digit it is another sign, so that one opens anew.
+  count: ['Test shots.', 'Get out of the picture!'],
   tests: ['Test shots.', 'Get out of the picture!'],
   aim: ["Good shooters aim where you'll be.", 'So does he.'],
   pays: ['The less he expects it, the more it pays.'],
   end: ['Last ten seconds.'],
+  alone: ['Still there?'],
 };
 
 const pegPlaces = [62, 160, 258, 356, 454, 1090, 1188, 1286, 1384, 1482];
@@ -145,8 +151,16 @@ const pegPlaces = [62, 160, 258, 356, 454, 1090, 1188, 1286, 1384, 1482];
 /** What the eye needs on top of the run's numbers. */
 export function newScene(run) {
   const far = farOf(run.x);
+  const counts = run.time < 0;
   return {
     run,
+
+    // The count: when it has begun, and its digit. 0 is none.
+    start: run.time,
+    digit: digitAt(run.time, run.time),
+
+    // For so many seconds nobody has been there. Whoever reads the keys sets it.
+    alone: 0,
 
     // This clock never stands still, not even in a pause of the run.
     clock: 0,
@@ -167,7 +181,9 @@ export function newScene(run) {
 
     points: run.points,
     pointsAt: -longTime,
-    sky: { colour: 0, before: 0, since: -longTime },
+
+    // A count begins in the pink of the title, and the green comes out of his lamp.
+    sky: { colour: 0, before: counts ? 1 : 0, since: counts ? 0 : -longTime },
     sign: { lines: null, came: -longTime, gone: -longTime },
 
     // The shot that has landed, until the next warning. Then what he remembers of the ones before.
@@ -175,8 +191,17 @@ export function newScene(run) {
     pictures: 0,
     reads: 0,
     named: null,
-    pegs: pegPlaces.map((x, i) => ({ x, picture: oldPhoto(i), arrives: -longTime, before: null })),
+    pegs: oldPegs(),
   };
+}
+
+/** 3, 2 and 1 for a third of the count each, then 0. */
+function digitAt(time, start) {
+  return time < 0 ? Math.ceil(time / start * 3) : 0;
+}
+
+function oldPegs() {
+  return pegPlaces.map((x, i) => ({ x, picture: oldPhoto(i), arrives: -longTime, before: null }));
 }
 
 /** The first five pegs hold pictures of other years. He never got a sharp one. */
@@ -191,6 +216,7 @@ export function moveScene(scene, happened) {
 
   // Counted up and not worked out from the clock, because 36 steps would then be a hair less than 0.3 s.
   if (scene.landed) scene.landed.age += oneStep;
+  scene.digit = digitAt(scene.run.time, scene.start);
   if (scene.run.time !== scene.time) follow(scene);
   walk(scene);
   countUp(scene);
@@ -279,8 +305,10 @@ function changeSign(scene) {
   if (!lines && sign.gone > clock) sign.gone = clock;
 }
 
-function wantedSign({ run: { shots }, sky, clock }) {
+function wantedSign({ run: { shots }, digit, sky, clock, alone }) {
+  if (digit) return signs.count;
   if (!shots.length) return signs.tests;
+  if (alone > 10) return signs.alone;
   const afterTests = shots.length - numbers.tests;
   if (sky.colour === 1 && [0, 1].includes(afterTests)) return signs.aim;
   if (sky.colour === 1 && [5, 6].includes(afterTests)) return signs.pays;
@@ -366,10 +394,13 @@ function rememberRead(scene) {
 
 // ---- One picture of a run ----
 
-/** One whole picture, from the back to the front. `side` is 'player' or 'line'. */
-export function drawRun(scene, side) {
+/**
+ * One whole picture, from the back to the front. `side` is 'player' or 'line', and `pace` is how fast the game runs: 1,
+ * or less with "Slower".
+ */
+export function drawRun(scene, side, { pace = 1 } = {}) {
   startPicture();
-  const now = momentOf(scene, side);
+  const now = momentOf(scene, side, pace);
   const { forLine, warning, mind, landed, kind, age, away } = now;
   const read = kind === 'read';
   forest(now);
@@ -395,7 +426,7 @@ export function drawRun(scene, side) {
 }
 
 /** The scene, and what follows from it at this very moment for one side. */
-function momentOf(scene, side) {
+function momentOf(scene, side, pace) {
   const { run, landed, clock, pegs } = scene;
   const { wait, pause, length } = numbers;
   const forLine = side === 'line';
@@ -409,6 +440,7 @@ function momentOf(scene, side) {
   const readAge = kind === 'read' ? age * pause / landed.pause : longTime;
   return {
     ...scene,
+    pace,
     forLine,
     warning,
 
@@ -437,7 +469,92 @@ function darken({ readAge, away }) {
   fill(ink, 0.3 * arrive(readAge, 0.03, 0.12) * (1 - away));
 }
 
+// ---- The title ----
+// It is there before C# is, so nothing here may ask for `numbers`.
+
+/** What a visitor sees until somebody presses a key. `seconds` is how long it has been there. */
+export function drawTitle(seconds) {
+  startPicture();
+  const you = youOnTheTitle(seconds % 7);
+  const he = heOnTheTitle(seconds, you.walks);
+  forest({ sky: { colour: 1, since: -longTime }, clock: seconds, far: 0 });
+  stringWithPhotos({ pegs: oldPegs(), clock: seconds });
+  camera(he);
+  pullOpen({ w: 1100, h: 330, y: 408, hands: 560, open: overshoot(seconds, 0, 0.3, 0.9), rise: he.y }, () => {
+    tape('UNREADABLE', 800 - widthOfTape('UNREADABLE', 104) / 2, 462, 104);
+    words('He takes your picture before you get there.', 800, 646, 44, ink, 'center');
+    words('Stay blurry for 45 seconds.', 800, 704, 44, ink, 'center');
+  });
+  pen.save();
+  pen.translate(you.x, 872);
+  pen.scale(1.4 * you.dir, 1.4);
+  bigfoot(you, yourColours());
+  pen.restore();
+  drawKeys('Press ◀ or ▶ to run. Let go to stop.', 800, 838, 40, you.walks ? you.dir : 0, 'center');
+}
+
+/** Left, a stop, and back to the right, over and over. */
+function youOnTheTitle(time) {
+  const turns = 2.6;
+  const leaves = 4.4;
+  const walks = time < turns || time >= leaves;
+  const way = 90 * Math.min(time, turns, 7 - Math.max(time, leaves));
+  return {
+    x: 1500 - way,
+    dir: time < leaves ? -1 : 1,
+    walks,
+    pose: walks ? 'running' : 'standing',
+    stride: Math.PI / 2 + 0.032 * way,
+    up: overshoot(time - turns, 0, 0.16, 2),
+    face: walks ? 'grins' : 'looks',
+  };
+}
+
+function heOnTheTitle(seconds, youWalk) {
+  return {
+    ...atRest(),
+    y: -14 - 3 * Math.sin(2.1 * seconds),
+    arm: 0.03 * Math.sin(2.1 * seconds + 1),
+    warns: true,
+    left: 1,
+    gaze: youWalk ? [-8 * Math.sin(0.7 * seconds), 8] : [25, 15],
+    lid: (seconds + 2) % 4.1 < 0.12 ? 1 : 0,
+  };
+}
+
+// ---- The card ----
+
+/** So far only the points. `seconds` is how long it has been there, and `far` the scene's, where the run has ended. */
+export function drawCard(points, seconds, far) {
+  startPicture();
+  const he = heOnTheCard(seconds);
+  forest({ sky: { colour: 2, since: -longTime }, clock: seconds, far });
+  stringWithPhotos({ pegs: [], clock: seconds });
+  camera(he);
+  pullOpen({ w: 1160, h: 616, y: 232, open: overshoot(seconds, 0, 0.3, 0.8), rise: he.y }, () => {
+    const shown = Math.round(points * arrive(seconds, 0.5, 1.3));
+    words(shown.toLocaleString('en-US'), 1336, 466, 68, ink, 'right');
+  });
+}
+
+function heOnTheCard(seconds) {
+  const reads = seconds < 1.4;
+  const blinks = seconds % 3.7 < 0.12;
+  return {
+    ...atRest(),
+    y: -62 + 2 * Math.sin(2.1 * seconds),
+    gaze: [0, reads ? 21 : 10],
+    lid: reads ? between(1, 0.1, arrive(seconds, 0.1, 0.2)) : blinks ? 1 : 0.36,
+  };
+}
+
 // ---- How he carries himself ----
+
+/** He stands still and has nothing to do. */
+function atRest() {
+  const feet = legs.map(({ x, y }) => [x, y]);
+  return { feet, x: 0, y: 0, lean: 0, arm: 0, snap: 0, charge: 0, pupil: 27, tilt: 0 };
+}
 
 /** Everything the camera is drawn from. At rest all of it is 0, but for the size of his pupil. */
 function howHeStands(now) {
@@ -731,11 +848,11 @@ function howEarly({ pause }) {
 }
 
 /** Everything that stands on a READ, placed for a photo in the size he holds up, from its middle. */
-function slappedOn({ landed, readAge }) {
+function slappedOn({ landed, readAge, pace }) {
   const { shot, again } = landed;
   const early = howEarly(landed);
   const bottom = heldWidth * photoShape / 2;
-  digits(`${numbers.wait.toFixed(1)} SEC EARLY`, 196, 180, 28);
+  digits(`${(numbers.wait / pace).toFixed(1)} SEC EARLY`, 196, 180, 28);
   tape('READ', -206, bottom - 80, 54, i => slapped(readAge - (0.33 + 0.03 * i) * early, 1.9));
   wordsSlappedOn(whatYouDid(shot), bottom - (again ? 54 : 38), slapped(readAge - 0.45 * early, 1.4));
   if (again) wordsSlappedOn('Again.', bottom - 20, slapped(readAge - 0.6 * early, 2.2));
@@ -868,24 +985,41 @@ function thought(shot) {
   return shot.where === shot.guess ? 'He almost had you.' : `He almost bet ${bet}`;
 }
 
-/** He pulls it open with both hands. What stands on it doesn't shrink, it is cut off at the edges. */
 function hisSign(now) {
-  const { sign: { lines, came, gone }, clock } = now;
+  const { sign: { lines, came, gone }, clock, digit } = now;
+  if (!lines) return;
   const open = clock < gone ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(clock - gone, 0, 0.12);
-  if (!lines || open <= 0.02) return;
-  const w = (Math.max(...lines.map(line => widthOf(line, 44))) + 136) * open;
+  const forDigit = digit ? 120 : 0;
+  const w = Math.max(...lines.map(line => widthOf(line, 44))) + 136 + forDigit;
   const h = 52 + 54 * lines.length;
-  const x = 800 - w / 2;
   const y = 334;
-  const held = { left: x, right: x + w, y: y + h / 2, rise: rise(now), reach: 1 };
+  pullOpen({ w, h, y, open, rise: rise(now) }, () => {
+    if (digit) digitOfTheCount(now, 800 - w / 2 + 66, y + h / 2 - 46);
+    lines.forEach((line, i) => words(line, 800 + forDigit / 2, y + 68 + 54 * i, 44, ink, 'center'));
+  });
+}
+
+function digitOfTheCount({ digit, run, start }, x, y) {
+  const since = run.time - start * digit / 3;
+  tape(String(digit), x, y, 92, () => between(1.7, 1, arrive(since, 0, 0.16)));
+}
+
+/**
+ * He pulls a board open with both hands, and `open` goes from 0 to 1. What stands on it doesn't shrink, it is cut off
+ * at the edges. His hands are at half its height, if nothing else is said.
+ */
+function pullOpen({ w, h, y, hands = y + h / 2, open, rise }, writeOnIt) {
+  if (open <= 0.02) return;
+  const x = 800 - w * open / 2;
+  const held = { left: x, right: x + w * open, y: hands, rise, reach: 1 };
   arms(held);
-  box(x + 12, y + 14, w, h, 6);
+  box(x + 12, y + 14, w * open, h, 6);
   fill(black, 0.26);
-  box(x, y, w, h, 6);
+  box(x, y, w * open, h, 6);
   fill(white);
   pen.save();
   pen.clip();
-  lines.forEach((line, i) => words(line, 800, y + 68 + 54 * i, 44, ink, 'center'));
+  writeOnIt();
   pen.restore();
   gloves(held);
 }
@@ -1654,6 +1788,11 @@ export function tape(word, x, y, h, sizeOf = () => 1) {
   }
 }
 
+/** Without the gap after its last letter. */
+function widthOfTape(word, h) {
+  return (5.75 * word.length - 1.75) * h / 6;
+}
+
 /** The same numbers between 0 and 1 for every word, or the torn ends would flicker. */
 function tornNumbers() {
   let last = 7;
@@ -1914,4 +2053,214 @@ function fade(time, length) {
 /** There and back. */
 function swell(time, length) {
   return time <= 0 || time >= length ? 0 : Math.sin(Math.PI * time / length);
+}
+
+// ---- The sounds ----
+// Lengths and starts are in seconds from the moment a sound is played, pitches in Hz.
+
+/** The browser's sound, the way out of it, and a piece of noise. Nothing until it has been made. */
+let speakers;
+
+/**
+ * The first call makes the sound, which takes a tenth of a second. A browser plays it only after somebody has pressed a
+ * key, so call this again at every key. Without sound the game goes on.
+ */
+export async function wakeSound() {
+  try {
+    speakers ??= newSpeakers();
+    await speakers.context.resume();
+  } catch {
+    // No sound, or not yet. The next key tries again.
+  }
+}
+
+function newSpeakers() {
+  const context = new AudioContext();
+  const out = context.createDynamicsCompressor();
+  out.threshold.value = -8;
+
+  // The shutter on top of everything else would go over 1, and then speakers crackle.
+  const quieter = context.createGain();
+  quieter.gain.value = 0.8;
+  out.connect(quieter);
+  quieter.connect(context.destination);
+
+  // Longer than any hiss.
+  const noise = context.createBuffer(1, Math.ceil(0.2 * context.sampleRate), context.sampleRate);
+  const torn = tornNumbers();
+  noise.getChannelData(0).forEach((_, i, samples) => { samples[i] = 2 * torn() - 1; });
+  return { context, out, noise };
+}
+
+/** Plays one of the sounds right now and says whether it could. Nothing is kept for later. */
+export function play(name, ...given) {
+  if (speakers?.context.state !== 'running') return false;
+  try {
+    sounds[name](...given);
+    return true;
+  } catch {
+    // Nobody should lose a run because of a sound.
+    return false;
+  }
+}
+
+/** Eight bars: the low note, the chord, and the tune with a note for each beat. */
+const waltz = [
+  [131, [392, 523], [659, 784, 1047]],
+  [123, [392, 587], [988, 784, 587]],
+  [175, [440, 523], [880, 698, 880]],
+  [131, [392, 523], [784, 659, 523]],
+  [98, [392, 494], [587, 698, 988]],
+  [147, [440, 587], [880, 698, 587]],
+  [131, [392, 523], [784, 659, 1047]],
+  [98, [349, 494], [587, 494, 784]],
+];
+
+/** `slower` is how many times as long everything of the game takes: 1, or more with "Slower". */
+const sounds = {
+  /** One bar for each shot, so that it always lands on "three". */
+  bar(number, slower, lastTenSeconds) {
+    const [low, chord, tune] = waltz[number % waltz.length];
+    const higher = lastTenSeconds ? 1.1225 : 1;
+    note(0, low * higher, 0.3, 'triangle', 0.36);
+    tune.forEach((pitch, beat) => {
+      const start = beat * numbers.wait / 2 * slower;
+      if (beat) for (const part of chord) note(start, part * higher, 0.16, 'triangle', 0.12);
+      note(start, pitch * higher, 0.34, 'sine', 0.17);
+      note(start, pitch * higher * 3, 0.1, 'sine', 0.03);
+      if (lastTenSeconds) hiss(start, 0.03, 'highpass', 6000, 0.7, 0.05);
+    });
+  },
+
+  /** His flash charges up. */
+  warn(slower) {
+    note(0, 1800, 0.015, 'square', 0.06);
+    const length = numbers.wait * slower;
+    const { loudness, from, to } = oscillator(0, 1400, 5600, length, 'sine');
+    loudness.setValueAtTime(0.011, from);
+    loudness.linearRampToValueAtTime(0.045, to - 0.02);
+    loudness.linearRampToValueAtTime(0, to);
+  },
+
+  /** The shutter. */
+  shot() {
+    hiss(0, 0.006, 'highpass', 3000, 0.7, 0.22);
+    hiss(0.045, 0.006, 'highpass', 3000, 0.7, 0.16);
+    hiss(0, 0.09, 'bandpass', 1100, 0.7, 0.44);
+    tone(0, 120, 42, 0.16, 'sine', 0.28);
+  },
+
+  /** Paper, and two notes. `slower` also counts how long this READ lasts compared with the first one. */
+  read(slower) {
+    hiss(0.2 * slower, 0.14, 'bandpass', 2600, 0.8, 0.24, 900);
+    note(0.42 * slower, 523, 0.12, 'triangle', 0.27);
+    note(0.54 * slower, 784, 0.3, 'triangle', 0.27);
+  },
+
+  /** You got away. `surprise` is how little he expected it, from 0 to 1. */
+  away(surprise) {
+    const pitches = surprise > 0.5 ? [587, 880, 1175] : [587, 880];
+    pitches.forEach((pitch, i) => note(0.02 + 0.08 * i, pitch, 0.1 + 0.05 * i, 'triangle', 0.2));
+  },
+
+  /** His picture shows nobody. */
+  unread() {
+    tone(0.12, 311, 294, 0.16, 'triangle', 0.18);
+    tone(0.3, 233, 196, 0.32, 'triangle', 0.18);
+  },
+
+  /** He gives up. */
+  click() {
+    tone(0, 5600, 300, 0.12, 'sine', 0.02);
+    hiss(0, 0.014, 'bandpass', 2400, 1, 1.1);
+    tone(0, 330, 190, 0.035, 'triangle', 0.14);
+  },
+
+  /** You stop and hold something up. */
+  rustle() {
+    hiss(0, 0.09, 'bandpass', 3800, 0.9, 0.13, 2200);
+  },
+
+  /** You turn. */
+  scuff() {
+    hiss(0, 0.06, 'bandpass', 900, 0.8, 0.18, 500);
+  },
+
+  /** A digit of the count. */
+  count(digit) {
+    const pitch = digit === 1 ? 784 : 523;
+    note(0, pitch, 0.3, 'sine', 0.16);
+    note(0, 2 * pitch, 0.15, 'sine', 0.06);
+  },
+
+  /** The points run up, from 0 to 1. */
+  tick(part) {
+    note(0, 700 + 500 * part, 0.03, 'square', 0.035);
+  },
+
+  /** A letter gets taped on. */
+  strip() {
+    hiss(0, 0.05, 'bandpass', 1900, 1.2, 0.5, 3200);
+  },
+
+  /** A part of the name goes on. */
+  rung(number) {
+    note(0, [523, 659][number], 0.4, 'triangle', 0.2);
+  },
+
+  win() {
+    [523, 659, 784, 1047].forEach((pitch, i) => note(0.13 * i, pitch, i < 3 ? 0.16 : 0.6, 'triangle', 0.13));
+  },
+};
+
+/** A tone that keeps its pitch. */
+function note(start, pitch, length, shape, loud) {
+  tone(start, pitch, pitch, length, shape, loud);
+}
+
+function tone(start, fromPitch, toPitch, length, shape, loud) {
+  const { loudness, from, to } = oscillator(start, fromPitch, toPitch, length, shape);
+  slide(loudness, loud, 0.0001, from, to);
+}
+
+/** A tone without a loudness yet. */
+function oscillator(start, fromPitch, toPitch, length, shape) {
+  const source = speakers.context.createOscillator();
+  source.type = shape;
+  const heard = letHear(source, source, start, length);
+  slide(source.frequency, fromPitch, toPitch, heard.from, heard.to);
+  return heard;
+}
+
+/** White noise through a filter. */
+function hiss(start, length, kind, fromPitch, sharpness, loud, toPitch = fromPitch) {
+  const { context, noise } = speakers;
+  const source = context.createBufferSource();
+  source.buffer = noise;
+  const filter = context.createBiquadFilter();
+  filter.type = kind;
+  filter.Q.value = sharpness;
+  source.connect(filter);
+  const { loudness, from, to } = letHear(source, filter, start, length);
+  slide(filter.frequency, fromPitch, toPitch, from, to);
+  slide(loudness, loud, 0.0001, from, to);
+}
+
+/** Starts and stops the source. What comes out of `last` goes to the speakers, as loud as somebody still has to say. */
+function letHear(source, last, start, length) {
+  const { context, out } = speakers;
+  const from = context.currentTime + start;
+  const to = from + length;
+  const volume = context.createGain();
+  last.connect(volume);
+  volume.connect(out);
+  source.start(from);
+  source.stop(to);
+  return { loudness: volume.gain, from, to };
+}
+
+/** In equal steps for the ear. */
+function slide(value, first, last, from, to) {
+  value.setValueAtTime(first, from);
+  value.exponentialRampToValueAtTime(last, to);
 }

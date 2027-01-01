@@ -2,7 +2,7 @@
 
 A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, and a camera on three legs learns how you move. It takes its picture where it expects you to be 0.9 seconds later. Stay blurry.
 
-**It is still being built, so there is nothing to play yet.** So far [the page](https://ishal1410.github.io/unreadable/) only shows the stage: the camera, the crowd, and you as Bigfoot. Nothing moves yet. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
+**It is still being built, but you can already play a run** on [the page](https://ishal1410.github.io/unreadable/), with the arrow keys or with A and D: the count, five test shots, 28 that count, and your points. What is missing is the rest of the card, the second screen for the people in line, and the day's board. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
 The idea, a prototype with its design, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider. From that prototype come the numbers and sentences the tests compare with, and the shapes, colours, times and words of everything you see. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
@@ -25,7 +25,7 @@ Then eighteen players with different habits play forty runs each. A second count
 
 What these texts claim about the rules is tested too, for example that a fixed pattern ends on READ. In [ClaimTests.cs](Tests/ClaimTests.cs) the name of each test is the claim. Numbers marked "prototype" are the exception, because nothing in this repo can show them.
 
-The page tests itself at `http://localhost:5000/?check`. So far it has thirteen checks. Together they take 20 to 70 seconds on the PC it is built on, depending on the browser and on what else the PC does:
+The page tests itself at `http://localhost:5000/?check`. So far it has twenty-one checks. Together they take one and a half to two minutes on the PC it is built on, depending on the browser and on what else the PC does:
 
 1. C# gives the right eight numbers.
 2. The numbers of a run and its shots fit together, step by step.
@@ -33,17 +33,25 @@ The page tests itself at `http://localhost:5000/?check`. So far it has thirteen 
 4. Four runs played in turn come out the same as one by one.
 5. Every letter and digit of the big tape letters is drawn.
 6. His photo is as wide as the range that counts, and stands where he aimed.
-7. What the player sees doesn't change with what he expects. What the line sees does.
-8. Whoever opens the page sees the stage.
-9. Every file it needs without a network is there and is the right one.
-10. After one visit the browser has stored these files.
-11. The forty recorded runs come out the same in the browser.
-12. Hundreds of runs don't take more and more memory.
-13. It asks only for its own files.
+7. What the player sees and hears doesn't change with what he expects. What the line sees does.
+8. The title is there before C# has started, and a key pressed too early isn't lost.
+9. A run goes from the count to the points, and takes 60 seconds at most.
+10. After each shot you see, read and hear what happened. A test shot never looks or sounds like a READ.
+11. The last key pressed wins.
+12. Whoever walks away gets the show back.
+13. "Slower" makes all of it slower, and only for one visitor.
+14. Only the four keys start a run, and they do nothing else.
+15. An error in one picture or a long wait does no harm to a run.
+16. The sound of a whole run never gets too loud for the speakers.
+17. Every file it needs without a network is there and is the right one.
+18. After one visit the browser has stored these files.
+19. The forty recorded runs come out the same in the browser.
+20. Hundreds of runs don't take more and more memory.
+21. It asks only for its own files.
 
-Checks 5 to 8 look at no picture. They read what the page asks its canvas to draw.
+Checks 5 to 16 look at no picture and hear no sound. They read what the page asks its canvas to draw and its sound to play. From 7 on they open the page in a frame and press its keys, with a clock that runs faster than a real one.
 
-The development server can't do 9, 10 and 13. They need the page as it goes online, and any small web server, for example Python's:
+The development server can't do 17, 18 and 21. They need the page as it goes online, and any small web server, for example Python's:
 
 ```powershell
 dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"

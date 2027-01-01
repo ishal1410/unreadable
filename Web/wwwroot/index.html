@@ -11,58 +11,106 @@
     if (frameElement) parent.standIns?.(window);
   </script>
   <style>
+    :root {
+      --width: min(100vw, 100vh * 16 / 9);
+    }
     body {
       margin: 0;
       background: #17131A;
       color: #fff;
       font: 600 16px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
     }
+    main {
+      container-type: inline-size;
+      position: relative;
+      width: var(--width);
+      margin: calc((100vh - var(--width) * 9 / 16) / 2) auto 0;
+    }
     canvas {
       display: block;
-      width: min(100vw, 100vh * 16 / 9);
+      width: var(--width);
       aspect-ratio: 16 / 9;
-      margin: auto;
     }
     footer {
-      position: fixed;
-      bottom: 0;
-      left: 12%;
+      position: absolute;
+      right: 1cqw;
+      bottom: 2px;
+      font-size: 12px;
+      text-align: right;
     }
     p {
-      margin: 0 0 6px;
+      margin: 0;
+    }
+    #slow {
+      position: absolute;
+      left: 4.4%;
+      top: min(87.2%, 100% - 51px);
+      min-height: 24px;
+      padding: 0.6cqw 0.8cqw 0.6cqw 3.3cqw;
+      background: none;
+      border: 0;
+      border-radius: 0.4cqw;
+      color: #fff;
+      font: 800 2cqw/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      cursor: pointer;
+    }
+    #slow::before {
+      content: "";
+      box-sizing: border-box;
+      position: absolute;
+      left: 0.6cqw;
+      top: 0.7cqw;
+      width: 1.8cqw;
+      height: 1.8cqw;
+      border: 0.28cqw solid #fff;
+      border-radius: 0.3cqw;
+    }
+    #slow[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      left: 1.1cqw;
+      top: 1.2cqw;
+      width: 0.8cqw;
+      height: 0.8cqw;
+      background: #fff;
+    }
+    #slow:focus-visible {
+      outline: 0.4cqw solid #fff;
+      outline-offset: 0.3cqw;
+    }
+    body:not([data-screen="show"]) #slow,
+    [data-screen]:not([data-screen="show"]) footer {
+      display: none;
     }
   </style>
 </head>
 <body>
-  <canvas role="img" aria-label="A camera on three legs, and you as Bigfoot in front of a cheering crowd"></canvas>
-  <footer>
-    <p>It is still being built, so there is nothing to play yet.</p>
-    <p id="offline"></p>
-  </footer>
+  <main>
+    <canvas role="img" aria-label="UNREADABLE. He takes your picture before you get there. Hold the left or right arrow
+      key to run. Let go to stop."></canvas>
+    <footer>
+      <p id="offline"></p>
+    </footer>
+    <button id="slow" type="button" aria-pressed="false">Slower</button>
+  </main>
   <script type="module">
     const params = new URLSearchParams(location.search);
     const check = params.has('check');
     const offline = document.querySelector('#offline');
 
     if (!check) {
-      const { ready, newRun } = await import('./rules.js');
-      const { stage, setNight, newScene, drawRun } = await import('./look.js');
+      await import('./game.js');
+
+      // Until C# has started, nothing else should keep the browser busy.
+      const { ready } = await import('./rules.js');
       await ready();
-      stage(document.querySelector('canvas'));
-      setNight('cloud9');
-      const scene = newScene(newRun(0));
-      // At 0 both of them blink, and so far this picture stands still.
-      scene.clock = 1;
-      const draw = () => drawRun(scene, 'player');
-      draw();
-      // A canvas is empty after its size has changed.
-      addEventListener('resize', draw);
     }
 
     // With a service worker the page comes out of its store, even while a newer build is online.
     const stored = navigator.serviceWorker?.controller && await storedBuild();
     const build = stored || await onlineBuild();
-    window.game = { build };
+    window.game ??= {};
+    game.build = build;
 
     if (check) {
       const { runChecks, showMoment } = await import('./check.js');

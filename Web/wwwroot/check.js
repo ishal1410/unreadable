@@ -130,7 +130,7 @@ const checks = {
       if (!looks.has(number)) continue;
 
       const { aim } = run.shot ?? run.shots.at(-1);
-      const photos = photosIn(canvas, ordersFor(canvas, () => drawRun(scene, looks.get(number))));
+      const photos = photosIn(ordersFor(canvas, () => drawRun(scene, looks.get(number))));
 
       // The stage draws a run at 0.92 of its own units, with the place that the scene looks at in the middle.
       const wanted = { width: 2 * half * 0.92, middle: 800 + (aim - scene.view) * 0.92 };
@@ -141,46 +141,353 @@ const checks = {
     drop(run);
   },
 
-  async "The player's picture is the same whatever he expects"() {
-    const { rules: { newRun, step, drop }, recorded } = await rulesAndRuns();
-    const { canvas, newScene, moveScene, drawRun } = await drawing();
-    const picture = (scene, side) => inWords(ordersFor(canvas, () => drawRun(scene, side)));
+  async "The player's picture and sound are the same whatever he expects"() {
+    const { recorded } = await rulesAndRuns();
+    const pages = [await openPage(), await openPage()];
     let moments = 0;
-    for (const file of [recorded[0], recorded[12], recorded[37]]) {
-      // The same keys twice. In the second run he expects something else at every warning, until the shot lands.
-      const plays = [0, 1].map(() => newRun(0)).map(run => ({ run, scene: newScene(run) }));
-      const [real, other] = plays;
-      for (let number = 1; real.run.time < 40; number++) {
-        for (const { run, scene } of plays) {
-          const happened = step(run, keyAt(file, number));
-          if (run === other.run && happened === 'warning' && !run.shot.test) expectSomethingElse(run.shot);
-          moveScene(scene, happened);
+    for (const night of pages[0].look.nightNames) {
+      for (const file of [recorded[0], recorded[12], recorded[37]]) {
+        // The same keys on both pages. On the second one he expects something else at every warning, until it lands.
+        for (const page of pages) {
+          page.look.setNight(night);
+          startRun(page);
+
+          // Once more, should the page have chosen another one for this run. And one of the runs is a slow one.
+          page.look.setNight(night);
+          if (file === recorded[12]) page.document.querySelector('#slow').click();
         }
-        if (number % 14 || !real.run.shot || real.run.shot.test) continue;
-        moments++;
-        const isSame = side => picture(real.scene, side) === picture(other.scene, side);
-        if (!isSame('player')) throw new Error(`${file.name}, step ${number}: the player sees a difference`);
-        if (isSame('line')) throw new Error(`${file.name}, step ${number}: the line sees none`);
+        expectSomethingElse(pages[1].game.run);
+        let asked = false;
+        while (pages[0].game.screen !== 'card') {
+          // In the last run somebody stands still until he asks.
+          const { alone } = pages[0].game.scene;
+          const rests = file === recorded[37] && pages[0].game.run.time > 20 && !asked;
+          asked ||= rests && alone > 11;
+          for (const page of pages) {
+            if (!rests) holdAsRecorded(page, file);
+            else if (asked) press(page, codes[1]);
+            else release(page);
+          }
+          const [real, other] = pages.map(page => playersSide(page, 0.05));
+          const { run } = pages[0].game;
+          const place = `${night}, ${file.name}, ${run.time.toFixed(2)} s`;
+          if (real !== other) throw new Error(`${place}: the player can tell. ${firstDifference(real, other)}`);
+          if (!run.shot || run.shot.test) continue;
+          moments++;
+          const [line, otherLine] = pages.map(page => inWords(pictureOfTheLine(page)));
+          if (line === otherLine) throw new Error(`${place}: the line sees no difference`);
+        }
+        for (const page of pages) passTime(page, 1.5);
       }
-      for (const { run } of plays) drop(run);
     }
     if (moments < 300) throw new Error(`Only ${moments} moments`);
+    for (const page of pages) page.frameElement.remove();
   },
 
-  async 'Whoever opens the page sees the stage'() {
-    const page = await openPage();
-
-    // Kept copies have a canvas of their own that isn't on the page.
-    const orders = page.drawn.filter(({ canvas }) => canvas.isConnected);
-    const stage = inWords(orders);
+  async 'The title is there before the rules are'() {
+    let letRulesCome;
+    const page = await openFrame(new Promise(done => { letRulesCome = done; }));
+    const look = await page.use('look.js');
+    const { words, orders } = passTime(page, 0.5);
 
     // Only his button is so red, only your fur is so brown, and only the sky is as large as the stage.
+    const drawn = inWords(orders);
     const signs = { he: '"#FF1F1F"', you: '"#4A2112"', sky: '0,0,1600,900' };
-    const missing = Object.keys(signs).filter(name => !stage.includes(signs[name]));
+    const missing = Object.keys(signs).filter(name => !drawn.includes(signs[name]));
     if (missing.length) throw new Error(`Not on the stage: ${missing.join(', ')}`);
+    if (!await hasTape(orders, 'UNREADABLE', 104)) throw new Error('The name is missing');
+    same(look.drawnKeys().map(({ way }) => way), [-1, 1]);
 
-    // Before the first step the points are the only word.
-    same(orders.filter(({ name }) => name === 'fillText').map(({ values: [word] }) => word), ['0']);
+    // Whoever presses a key too early gets the run as soon as C# is there.
+    press(page, 'ArrowRight');
+    passTime(page, 0.05);
+    same(page.game.screen, 'show');
+    letRulesCome();
+    const { length } = await (await page.use('rules.js')).ready();
+    passTime(page, 0.05);
+    same(page.game.screen, 'count');
+
+    // The title can't ask the rules how long a run is.
+    const sentences = ['He takes your picture before you get there.', `Stay blurry for ${length} seconds.`];
+    same(sentences.filter(sentence => !words.includes(sentence)), []);
+    same(page.game.errors, 0);
+    page.frameElement.remove();
+  },
+
+  async 'A run goes from the count to the points, in 60 seconds at most'() {
+    const page = await openPage();
+    const { play } = await sounds();
+    startRun(page);
+    const { run } = page.game;
+    const beeps = [];
+    let seconds = 0;
+    for (; page.game.screen === 'count'; seconds += 1 / 60) {
+      const { orders, words, notes } = passTime(page, 1 / 60);
+      const digit = Math.ceil(run.time / -0.8);
+      if (run.time < -0.02) {
+        if (!await hasTape(orders, `${digit}`, 92)) throw new Error(`No ${digit} at ${run.time}`);
+        if (!words.includes('Get out of the picture!')) throw new Error(`No sign at ${run.time}`);
+      }
+      if (!notes.length) continue;
+      sameSounds(`The beep at ${run.time}`, notes, play('count', digit));
+      beeps.push(run.time.toFixed(1));
+    }
+    same(beeps, noSound ? [] : ['-2.4', '-1.6', '-0.8']);
+    if (Math.abs(seconds - 2.4) > 0.02) throw new Error(`The count takes ${seconds} s`);
+    if (run.x === page.startsAt) throw new Error("You can't run yet in the count");
+
+    // Without letting go of the key: that counts as being there.
+    let pictures = 0;
+    for (; page.game.screen === 'run' && pictures < 4000; pictures++) {
+      if (passTime(page, 1 / 60).words.includes('Still there?')) throw new Error('He asks somebody who holds a key');
+    }
+    same(page.game.screen, 'card');
+    if (pictures > 3600) throw new Error(`It takes ${pictures / 60} s`);
+
+    // Whoever is still running must not start the next run.
+    release(page);
+    passTime(page, 1);
+    press(page, 'ArrowLeft');
+    release(page);
+    same(page.game.screen, 'card');
+    const { words } = passTime(page, 0.5);
+    same(words, [run.points.toLocaleString('en-US')]);
+    startRun(page);
+    const { time, points, shots } = page.game.run;
+    same([time, points, shots.length, page.game.errors], [-2.4, 0, 0, 0]);
+    page.frameElement.remove();
+  },
+
+  async 'After each shot you see, read and hear what happened'() {
+    const { numbers, recorded } = await rulesAndRuns();
+    const { play } = await sounds();
+    const page = await openPage();
+    const seen = {};
+    for (const file of [recorded[0], recorded[12], recorded[37]]) {
+      startRun(page);
+      const { run, scene } = page.game;
+      let named = null;
+      let checked = 0;
+      let turn = scene.turns.at(-1);
+      while (page.game.screen !== 'card') {
+        holdAsRecorded(page, file);
+        const before = { open: run.shot, landed: run.shots.length };
+        const picture = passTime(page, 1 / 60);
+        const place = `${file.name}, ${run.time.toFixed(2)} s`;
+        const shot = run.shots.at(-1);
+        const justLanded = run.shots.length > before.landed;
+
+        // Two steps make one picture, so several sounds may belong to it. None may be missing and none too many.
+        const wanted = [];
+        if (run.shot && !before.open) wanted.push(...warningSounds(run, numbers).map(sound => play(...sound)));
+        if (justLanded) wanted.push(...soundsOf(shot, scene.landed.pause / numbers.pause).map(sound => play(...sound)));
+        if (scene.turns.at(-1) !== turn) wanted.push(play(scene.running ? 'scuff' : 'rustle'));
+        turn = scene.turns.at(-1);
+        if (page.game.screen !== 'count') sameSounds(place, picture.notes, wanted.flat());
+
+        if (run.shot) {
+          checkWarning(place, picture, page.game, numbers);
+          continue;
+        }
+        if (!shot || page.game.screen !== 'run') continue;
+        const { age, pause } = scene.landed;
+        const kind = kindOf(shot);
+        const rest = kind === 'read' ? pause - 1 / 40 : 0.15;
+        if (kind !== 'read' && await hasTape(picture.orders, 'READ', 54)) {
+          throw new Error(`${place}: READ after ${kind}`);
+        }
+
+        // During a READ you are in his picture and nowhere else.
+        if (kind === 'read' && age < pause && picture.shows(yourFur)) {
+          throw new Error(`${place}: you stand in front of it`);
+        }
+        if (age < rest || checked === run.shots.length) continue;
+        checked = run.shots.length;
+        seen[kind] = (seen[kind] ?? 0) + 1;
+        const again = kind === 'read' && shot.did === shot.guess && shot.guess === named;
+        if (kind === 'read') named = shot.did === shot.guess ? shot.guess : null;
+        await checkShot(place, kind, picture, { ...shot, again });
+      }
+      passTime(page, 1.5);
+    }
+    same([seen.test, page.game.errors], [15, 0]);
+    for (const kind of ['read', 'unread', 'none']) if (!(seen[kind] > 5)) throw new Error(`Only ${seen[kind]} ${kind}`);
+    page.frameElement.remove();
+  },
+
+  async 'The last key pressed wins'() {
+    const page = await openPage();
+    startRun(page);
+    const keys = [];
+    const now = () => {
+      passTime(page, 1 / 60);
+      keys.push(page.game.run.key);
+    };
+    const changes = [
+      ['ArrowRight', true], ['ArrowLeft', true], ['ArrowLeft', false], ['ArrowRight', false],
+      ['KeyA', true], ['KeyD', true], ['KeyA', false], ['KeyD', false], ['KeyW', true],
+    ];
+    release(page);
+    for (const [code, down] of changes) {
+      press(page, code, down);
+      now();
+    }
+
+    // A key that goes up in another window would stay down here for ever.
+    press(page, 'ArrowLeft');
+    now();
+    page.dispatchEvent(new page.Event('blur'));
+    now();
+
+    // The repeats of a held key are nobody's wish, and a key that went up unseen can go down again.
+    press(page, 'ArrowLeft', true, { repeat: true });
+    now();
+    press(page, 'ArrowLeft');
+    press(page, 'ArrowRight');
+    press(page, 'ArrowLeft');
+    now();
+    same(keys, [1, -1, 1, 0, -1, 1, 1, 0, 0, -1, 0, 0, -1]);
+    page.frameElement.remove();
+  },
+
+  async 'Only the four keys start a run, and they do nothing else'() {
+    const page = await openPage();
+    const button = page.document.querySelector('#slow');
+    const others = [
+      ['Space'], ['KeyA', { ctrlKey: true }], ['KeyD', { metaKey: true }], ['KeyA', { altKey: true }],
+      ['ArrowLeft', { repeat: true }],
+    ];
+    for (const [code, more] of others) {
+      press(page, code, true, more);
+      passTime(page, 0.05);
+      same([code, page.game.screen], [code, 'show']);
+    }
+
+    // Otherwise the space bar would switch "Slower" in the middle of the run, and the arrows would scroll the page.
+    button.focus();
+    const { defaultPrevented } = press(page, 'ArrowRight');
+    same([defaultPrevented, page.game.screen, page.document.activeElement === button], [true, 'count', false]);
+    page.frameElement.remove();
+  },
+
+  async 'An error or a long wait does no harm to a run'() {
+    const page = await openPage();
+    startRun(page);
+    passTime(page, 1);
+    const { run } = page.game;
+
+    // The browser asks for no pictures while the tab is hidden.
+    const before = run.time;
+    page.nextPicture(3600);
+    if (run.time - before > 0.06) throw new Error(`The run goes on ${run.time - before} s after an hour`);
+
+    page.drawn.push = () => { throw new Error('One picture goes wrong on purpose'); };
+    passTime(page, 0.05);
+    delete page.drawn.push;
+    const { orders } = passTime(page, 0.05);
+    same([page.game.errors, orders.length > 100], [1, true]);
+
+    // Without sound the run goes on.
+    if (!noSound) page.sound.createGain = () => { throw new Error('No sound any more'); };
+    passTime(page, 5);
+    same([page.game.errors, page.game.screen], [1, 'run']);
+    page.frameElement.remove();
+  },
+
+  async 'Whoever walks away gets the show back'() {
+    const page = await openPage();
+    startRun(page);
+    release(page);
+    const { scene } = page.game;
+    let seconds = 0;
+    while (page.game.screen !== 'show' && seconds < 20) {
+      const asks = passTime(page, 0.05).words.includes('Still there?');
+      seconds += 0.05;
+
+      // While he holds up a READ he has no hand for a sign, and the sign needs a moment to open.
+      if (seconds > 10.2 && seconds < 14.9 && !asks && scene.landed?.kind !== 'read') {
+        throw new Error(`He doesn't ask after ${seconds.toFixed(2)} s`);
+      }
+      if (seconds < 9.9 && asks) throw new Error(`He asks after ${seconds.toFixed(2)} s`);
+    }
+    if (Math.abs(seconds - 15) > 0.1) throw new Error(`The show is back after ${seconds.toFixed(2)} s`);
+    await isDropped(page, scene.run);
+    same([page.game.screen, page.game.run, page.game.scene], ['show', null, null]);
+
+    // The points stay longer, because somebody may be reading them, also somebody who stood still at the end.
+    startRun(page);
+    while (page.game.screen !== 'card') {
+      if (page.game.run.time > 37) release(page);
+      passTime(page, 0.05);
+    }
+    await isDropped(page, page.game.run);
+    passTime(page, 24.9);
+    same(page.game.screen, 'card');
+    passTime(page, 0.2);
+    same([page.game.screen, page.game.errors], ['show', 0]);
+
+    // Something may lie on a key.
+    startRun(page);
+    while (page.game.screen !== 'card') passTime(page, 0.05);
+    passTime(page, 89.9);
+    same(page.game.screen, 'card');
+    passTime(page, 0.2);
+    same(page.game.screen, 'show');
+    page.frameElement.remove();
+  },
+
+  async '"Slower" makes all of it slower'() {
+    const { numbers, recorded } = await rulesAndRuns();
+    const { play } = await sounds();
+    const page = await openPage();
+    const button = page.document.querySelector('#slow');
+    button.click();
+    same([page.game.slow, button.getAttribute('aria-pressed')], [true, 'true']);
+    startRun(page);
+    const { run, scene } = page.game;
+    passTime(page, 1);
+    if (Math.abs(run.time - (0.7 - 2.4)) > 0.02) throw new Error(`After a second it is ${run.time}`);
+    while (scene.reads === 0) {
+      holdAsRecorded(page, recorded[37]);
+      const open = run.shot;
+      const { notes } = passTime(page, 0.02);
+      if (run.shot && !open) {
+        sameSounds('warning', notes, warningSounds(run, numbers, 1 / 0.7).flatMap(sound => play(...sound)));
+      }
+      if (scene.reads) sameSounds('READ', notes, soundsOf(run.shots.at(-1), 1 / 0.7).flatMap(sound => play(...sound)));
+    }
+
+    // 0.9 is made of more strokes than 1.3, and the words behind it are the same.
+    const strokes = passTime(page, 0.5).orders.filter(({ values: [value] }) => value === orange);
+    same(strokes.filter(({ name }) => name === 'strokeStyle').length, 42);
+    release(page);
+    passTime(page, 15.1);
+    same([page.game.screen, page.game.slow, button.getAttribute('aria-pressed')], ['show', false, 'false']);
+
+    // With people waiting the show doesn't come back between two runs.
+    button.click();
+    startRun(page);
+    while (page.game.screen !== 'card') passTime(page, 0.05);
+    passTime(page, 1.5);
+    startRun(page);
+    same([page.game.screen, page.game.slow], ['count', false]);
+    page.frameElement.remove();
+  },
+
+  async 'A whole run sounds clean'() {
+    if (noSound) return noSound;
+    const { recorded } = await rulesAndRuns();
+    const page = await openPage();
+    startRun(page);
+    while (page.game.screen !== 'card') {
+      holdAsRecorded(page, recorded[37]);
+      passTime(page, 0.05);
+    }
+    const heard = (await page.sound.startRendering()).getChannelData(0);
+    const peak = heard.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+
+    // Above 1 the speakers crackle. Firefox plays all of it more softly than Chrome, but not like nothing at all.
+    if (!(peak > 0.2 && peak < 1)) throw new Error(`The loudest moment is ${peak.toFixed(3)}`);
     page.frameElement.remove();
   },
 
@@ -396,18 +703,27 @@ function compare(place, values, recorded) {
 }
 
 /**
- * Puts things in the place of the browser's own, so that the checks see what a page does. So far it is the canvas: it
- * paints nothing and writes down what it is asked to draw. Places and the width of words are the real ones.
+ * Puts things in the place of the browser's own, so that the checks see what a page does: a canvas that paints nothing
+ * and sound that nobody hears. Both write down what they are asked for.
  */
-function standIns(page, whenDrawn = () => {}) {
+function standIns(page) {
+  standInCanvas(page);
+  standInSound(page);
+}
+
+/** Places and the width of words are the real ones. */
+function standInCanvas(page) {
   page.drawn = [];
   const pen = page.CanvasRenderingContext2D.prototype;
   const { getTransform } = pen;
   const paints = /^(fill|stroke|drawImage)/;
   const names = new WeakMap();
+
+  // What was drawn on each of the kept copies. A copy is called after that, so two pages give it the same name.
+  const contents = new WeakMap();
   const inWord = value => {
     if (typeof value !== 'object') return value;
-    if (!names.has(value)) names.set(value, `image ${page.drawn.length}`);
+    if (!names.has(value)) names.set(value, `image ${shortFor(inWords(contents.get(value) ?? []))}`);
     return names.get(value);
   };
 
@@ -421,9 +737,14 @@ function standIns(page, whenDrawn = () => {}) {
   const write = (context, name, values) => {
     // A real canvas says nothing about this and just leaves the piece out.
     if (values.includes(NaN) || values.includes(undefined)) throw new Error(`${name} was given ${values.join(', ')}`);
+    const { canvas } = context;
     const at = paints.test(name) ? getTransform.call(context) : null;
-    page.drawn.push({ canvas: context.canvas, name, values: values.map(inWord), at });
-    whenDrawn();
+    const order = { canvas, name, values: values.map(inWord), at };
+    if (name === 'drawImage') order.copied = contents.get(values[0]);
+    page.drawn.push(order);
+    if (canvas.isConnected) return;
+    if (!contents.has(canvas)) contents.set(canvas, []);
+    contents.get(canvas).push(order);
   };
   for (const [name, { get, set, value }] of Object.entries(Object.getOwnPropertyDescriptors(pen))) {
     if (set) {
@@ -443,22 +764,357 @@ function standIns(page, whenDrawn = () => {}) {
   }
 }
 
-/** The page as a visitor opens it, in a frame. It is given back as soon as it has drawn something. */
-function openPage() {
+/** A short number for a long text. */
+function shortFor(text) {
+  let number = 0;
+  for (let i = 0; i < text.length; i++) number = number * 31 + text.charCodeAt(i) | 0;
+  return number;
+}
+
+/** It goes by the clock of the page, and what it was asked to play can be worked out afterwards. */
+function standInSound(page) {
+  page.played = [];
+  if (noSound) return;
+  const now = () => page.seconds ?? 0;
+
+  // Times count from the moment in which a sound is asked for. Otherwise no two would be the same.
+  const timeAt = name => /^(start|stop|cancel)/.test(name) ? 0 : name.endsWith('AtTime') ? 1 : -1;
+  const write = (name, values) => page.played.push([name, ...values.map((value, i) => {
+    if (i === timeAt(name) && value !== undefined) return Number((value - now()).toFixed(6));
+    return typeof value === 'object' ? value?.constructor.name : value;
+  })]);
+
+  // Everything that can be asked of any part of a sound, or he could be heard on the left when he is sure.
+  const nodes = Object.getOwnPropertyNames(page).filter(name => name.endsWith('Node')).map(name => page[name]);
+  const ofSound = nodes.filter(({ prototype }) => prototype instanceof page.AudioNode);
+  for (const { prototype } of [page.BaseAudioContext, page.AudioNode, page.AudioParam, ...ofSound]) {
+    for (const [name, { get, set, value }] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
+      if (set) {
+        Object.defineProperty(prototype, name, {
+          get,
+          set(given) {
+            write(name, [given]);
+            set.call(this, given);
+          },
+        });
+      } else if (typeof value === 'function' && name !== 'constructor') {
+        prototype[name] = function (...values) {
+          write(name, values);
+          return value.apply(this, values);
+        };
+      }
+    }
+  }
+
+  page.AudioContext = function () {
+    const sound = new page.OfflineAudioContext(1, 60 * 48_000, 48_000);
+
+    let awake = Infinity;
+    Object.defineProperties(sound, {
+      currentTime: { get: now },
+      state: { get: () => now() >= awake ? 'running' : 'suspended' },
+      resume: {
+        async value() {
+          // In a browser nothing sounds before the first key, and waking up takes a few hundredths of a second.
+          if (page === window) awake = 0;
+          else if (page.pressed) awake = Math.min(awake, now() + 0.03);
+        },
+      },
+    });
+    return page.sound = sound;
+  };
+}
+
+/** The time of the page goes on only when a check says so. */
+function standInClock(page) {
+  let waiting = [];
+  page.seconds = 0;
+  page.requestAnimationFrame = draw => waiting.push(draw);
+  page.nextPicture = seconds => {
+    page.seconds += seconds;
+    const draws = waiting;
+    waiting = [];
+    for (const draw of draws) {
+      try {
+        draw(page.seconds * 1000);
+      } catch (error) {
+        // The browser too tells the page about it and goes on.
+        page.reportError(error);
+      }
+    }
+  };
+}
+
+/**
+ * The page as a visitor opens it, in a frame. It is there as soon as its first screen is. C# may still be starting, and
+ * what it is made of can be held back until a check lets it come.
+ */
+async function openFrame(rulesCome) {
   const frame = document.createElement('iframe');
   Object.assign(frame, { src: 'index.html', width: 1280, height: 720 });
-  return new Promise((done, fail) => {
-    // The first script of index.html calls this, before anything else of the page runs.
-    window.standIns = page => {
-      standIns(page, () => done(page));
-      page.addEventListener('error', ({ message }) => fail(new Error(message ?? 'A file is missing')), true);
-    };
-    frame.addEventListener('load', () => frame.contentWindow.drawn || fail(new Error('It never called standIns')));
-    document.body.append(frame);
+  let page;
 
-    // The page itself has no timer, but without one here a page that never draws would hold up all checks.
-    setTimeout(() => fail(new Error('It has drawn nothing for a minute')), 60_000);
+  // The first script of index.html calls this, before anything else of the page runs.
+  window.standIns = opened => {
+    page = opened;
+    standIns(page);
+    standInClock(page);
+
+    // Its own copy of each module, the one that the page uses.
+    page.use = file => page.eval(`import('./${file}')`);
+    if (!rulesCome) return;
+    const { fetch } = page;
+    page.fetch = async (...asked) => {
+      await rulesCome;
+      return fetch.apply(page, asked);
+    };
+  };
+  document.body.append(frame);
+
+  // The page itself has no timer, but without one here a page that never starts would hold up all checks.
+  for (let tries = 0; !page?.game?.screen; tries++) {
+    if (tries === 600) throw new Error(page ? 'It has no screen after a minute' : 'It never called standIns');
+    await new Promise(done => setTimeout(done, 100));
+  }
+  return page;
+}
+
+/** The same, and the rules are there. */
+async function openPage() {
+  const page = await openFrame();
+  page.look = await page.use('look.js');
+  await (await page.use('rules.js')).ready();
+  passTime(page, 0.05);
+  return page;
+}
+
+/** Lets time pass on a page, 0.05 s per picture at most. Gives back the last picture, and all notes since the first. */
+function passTime(page, seconds) {
+  page.played.length = 0;
+  for (let left = seconds; left > 1e-9; left -= 0.05) {
+    page.drawn.length = 0;
+    page.nextPicture(Math.min(left, 0.05));
+  }
+  const orders = page.drawn.filter(({ canvas }) => canvas.isConnected);
+  return {
+    orders,
+    notes: [...page.played],
+    words: orders.filter(({ name }) => name === 'fillText').map(({ values: [word] }) => word),
+    shows: colour => orders.some(({ values: [value] }) => value === colour),
+  };
+}
+
+/** All that reaches the player in this time: the last picture, every sound, and the page around it. */
+function playersSide(page, seconds) {
+  const { orders, notes } = passTime(page, seconds);
+  return `${inWords(orders)} ${JSON.stringify(notes)} ${pageInWords(page)} ${page.game.errors}`;
+}
+
+/** Everything in the page that a player could see or hear read out. The build comes when the network wants it to. */
+function pageInWords({ document: { documentElement } }) {
+  const copy = documentElement.cloneNode(true);
+  copy.querySelector('#offline').remove();
+  return copy.outerHTML;
+}
+
+/** The same moment as the line sees it. */
+function pictureOfTheLine(page) {
+  page.drawn.length = 0;
+  page.look.drawRun(page.game.scene, 'line');
+  return page.drawn.filter(({ canvas }) => canvas.isConnected);
+}
+
+const codes = { '-1': 'ArrowLeft', 1: 'ArrowRight' };
+
+/** Somebody presses a key, or lets go of it. */
+function press(page, code, down = true, more = {}) {
+  const type = down ? 'keydown' : 'keyup';
+  const event = new page.KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...more });
+  page.pressed = true;
+  (page.document.activeElement ?? page.document.body).dispatchEvent(event);
+  if (code === codes[-1] || code === codes[1]) page.held = down ? code : null;
+  return event;
+}
+
+function release(page) {
+  if (page.held) press(page, page.held, false);
+}
+
+/** Starts a run with the right arrow key, and keeps it down. */
+function startRun(page) {
+  release(page);
+  press(page, codes[1]);
+  if (!page.game.run) throw new Error(`No run after a key on ${page.game.screen}`);
+  page.startsAt = page.game.run.x;
+}
+
+/** C# would keep every run of the day. */
+async function isDropped(page, run) {
+  const { step } = await page.use('rules.js');
+  try {
+    step(run, 0);
+  } catch {
+    return;
+  }
+  throw new Error('C# still has a run that is over');
+}
+
+/** The key of a recorded run that belongs to the next step. */
+function holdAsRecorded(page, file) {
+  const { run, scene } = page.game;
+  if (run.time < 0) return;
+
+  // The scene counts every step, also those in which the run stands still. Here the count has been before them.
+  const number = Math.round((scene.clock - 2.4) * 120) + 1;
+  const code = codes[keyAt(file, Math.max(number, 1))] ?? null;
+  if (code === (page.held ?? null)) return;
+  release(page);
+  if (code) press(page, code);
+}
+
+/** WebKit on Windows can't make any. There the game stays silent, and no note may be expected. */
+const noSound = !window.OfflineAudioContext && 'this browser has no sound';
+
+/** The sounds as this window plays them, to compare with. Each play gives back its notes. */
+async function sounds() {
+  const look = await import('./look.js');
+  look.wakeSound();
+  return {
+    play(name, ...values) {
+      window.played.length = 0;
+      if (!look.play(name, ...values) && !noSound) throw new Error(`It doesn't play ${name}`);
+      return [...window.played];
+    },
+  };
+}
+
+function sameSounds(place, notes, wanted) {
+  const inOrder = list => list.map(note => JSON.stringify(note)).sort().join('\n');
+  if (inOrder(notes) === inOrder(wanted)) return;
+  throw new Error(`${place}: ${notes.length} orders for sound instead of ${wanted.length}, or others`);
+}
+
+/** What a warning sounds like. Whether he is sure is not in it. */
+function warningSounds({ shot, shots }, { wait, length, tests }, slower = 1) {
+  const lastTen = shots.length >= tests && shot.time + wait > length - 10;
+  return [['warn', slower], ['bar', shots.length, slower, lastTen]];
+}
+
+function soundsOf(shot, pause) {
+  const unexpected = Math.min(Math.max((shot.points - 75) / 125, 0), 1);
+  return {
+    test: [['shot']],
+    read: [['shot'], ['read', pause]],
+    unread: [['shot'], ['away', unexpected], ['unread']],
+    none: [['click']],
+  }[kindOf(shot)];
+}
+
+/** 'none' if he took no picture. After the test shots a picture with you in it is a READ, and one without you isn't. */
+function kindOf({ fired, test, hit }) {
+  if (!fired) return 'none';
+  if (test) return 'test';
+  return hit ? 'read' : 'unread';
+}
+
+const orange = '#FF6A00';
+const yourFur = '#4A2112';
+
+/** Only on a sharp photo is his face so light, and only on a blurry one so dark. */
+const lightFace = '#EDECE8';
+const darkFace = '#55535A';
+
+/** While the ring runs: it closes in around your feet, and his sign says what belongs to this shot. */
+function checkWarning(place, { orders, words }, { run, scene }, { wait, length, tests }) {
+  const warned = run.time - run.shot.time;
+  const you = 800 + (run.x - scene.view) * 0.92;
+  const width = 56 + 170 * (1 - warned / wait);
+  const ring = orders.find(({ name, values: [x, y, w] }) => {
+    return name === 'ellipse' && y === 746 && Math.abs(x - you) < 0.01 && w > width - 1 && w < width + 41;
   });
+  if (!ring) throw new Error(`${place}: no ring at your feet`);
+
+  // A sign needs a moment to open or to close.
+  if (warned < 0.3) return;
+  const number = run.shots.length;
+  const pink = number >= tests && run.shot.time + wait <= length - 10;
+  const wanted = {
+    'Test shots.': number === 0,
+    "Good shooters aim where you'll be.": pink && number < tests + 2,
+    'The less he expects it, the more it pays.': pink && (number === tests + 5 || number === tests + 6),
+  };
+  same([place, ...Object.keys(wanted).map(line => words.includes(line))], [place, ...Object.values(wanted)]);
+}
+
+const moves = {
+  on: { did: ['You ran.', 'You ran on.'], bet: ['run', 'run on'] },
+  stop: { did: ['You stayed.', 'You stopped.'], bet: ['stay', 'stop'] },
+  back: { did: ['You turned.', 'You turned.'], bet: ['turn back', 'turn back'] },
+};
+
+/** What has to stand there after a shot, worked out once more from what the rules say about it. */
+async function checkShot(place, kind, { orders, words }, shot) {
+  const { did, guess, where, moving, late, chance, points, again } = shot;
+  const fitting = list => list[moving ? 1 : 0];
+  const almost = where === guess ? 'He almost had you.' : `He almost bet you'd ${fitting(moves[guess].bet)}.`;
+  const ofRead = late ? 'Too late.' : 'There you are.';
+  const wanted = {
+    test: [],
+    read: [did === guess ? fitting(moves[did].did) : ofRead, ...again ? ['Again.'] : []],
+    unread: [`He bet you'd ${fitting(moves[guess].bet)}.`, `+${points}`],
+    none: [chance[guess] < 0.4 ? "He wasn't sure." : almost, `+${points}`],
+  }[kind];
+  const aboutShots = /^(He (bet|almost|wasn't)|You (ran|stay|stop|turned)|Too late|There you|Again|\+)/;
+  same([place, kind, ...words.filter(word => aboutShots.test(word)).sort()], [place, kind, ...wanted.sort()]);
+
+  const isRead = await hasTape(orders, 'READ', 54);
+  const digits = orders.some(({ values: [value] }) => value === orange);
+  same([place, kind, isRead, digits], [place, kind, kind === 'read', kind === 'read']);
+
+  // The photos on the line are small ones.
+  const large = photosIn(orders);
+  same([place, kind, large.length], [place, kind, kind === 'none' ? 0 : 1]);
+  const colours = JSON.stringify(allIn(large[0]?.copied ?? []).map(({ values }) => values));
+  const faces = [colours.includes(lightFace), colours.includes(darkFace)];
+  const hit = kind === 'read' || kind === 'test' && shot.hit;
+  same([place, kind, ...faces], [place, kind, hit, kind === 'unread']);
+}
+
+/** Also what is on a copy that was copied onto this one. */
+function allIn(orders) {
+  return orders.flatMap(order => order.copied ? [order, ...allIn(order.copied)] : [order]);
+}
+
+/** Is this word there in letters of tape? Their torn ends are the same every time. */
+async function hasTape(orders, word, h) {
+  const name = `${word} ${h}`;
+  if (!tapes.has(name)) {
+    const { canvas, tape } = await drawing();
+    tapes.set(name, tapeIn(ordersFor(canvas, () => tape(word, 0, 0, h))));
+  }
+  return tapeIn(orders).includes(tapes.get(name));
+}
+
+const tapes = new Map();
+
+/** The corners of everything that is filled. A letter that has no size yet isn't there. */
+function tapeIn(orders) {
+  return orders
+    .filter(({ name }) => /^(moveTo|lineTo|fill)$/.test(name))
+    .map(({ name, values, at }) => {
+      if (name === 'fill') return at.a || at.b ? 'fill' : 'nothing';
+
+      // The last digits depend on where the word stands.
+      return values.map(value => value.toFixed(3)).join(' ');
+    })
+    .join('\n');
+}
+
+/** The first orders that are not the same, for whoever has to find the reason. */
+function firstDifference(one, other) {
+  let i = 0;
+  while (one[i] === other[i]) i++;
+  return `${one.slice(Math.max(i - 60, 0), i + 60)} and ${other.slice(Math.max(i - 60, 0), i + 60)}`;
 }
 
 /** Everything that draws, and a canvas for it. */
@@ -482,13 +1138,13 @@ function inWords(orders) {
 }
 
 /** The photos that are larger than those on the line, in units of the stage. A photo is 1.34 times as high as wide. */
-function photosIn(canvas, orders) {
-  const unit = canvas.width / 1600;
+function photosIn(orders) {
   return orders
     .filter(({ name, values: [, , , w, h] }) => name === 'drawImage' && Math.abs(h / w - 1.34) < 0.01)
-    .map(({ values: [, x, y, w, h], at }) => ({
-      width: w * Math.hypot(at.a, at.b) / unit,
-      middle: (at.a * (x + w / 2) + at.c * (y + h / 2) + at.e) / unit,
+    .map(({ canvas, values: [, x, y, w, h], at, copied }) => ({
+      width: w * Math.hypot(at.a, at.b) * 1600 / canvas.width,
+      middle: (at.a * (x + w / 2) + at.c * (y + h / 2) + at.e) * 1600 / canvas.width,
+      copied,
     }))
     .filter(({ width }) => width > 100);
 }
@@ -497,17 +1153,30 @@ function inTenths({ width, middle }) {
   return { width: width.toFixed(1), middle: middle.toFixed(1) };
 }
 
+/** In this run he expects something else at every warning, until the shot lands. */
+function expectSomethingElse(run) {
+  let open = null;
+  Object.defineProperty(run, 'shot', {
+    get: () => open,
+    set(shot) {
+      open = shot;
+      if (shot) changeHisMind(shot);
+    },
+  });
+}
+
 /** Another guess, sure instead of not sure, other chances, and his picture somewhere else. */
-function expectSomethingElse(shot) {
+function changeHisMind(shot) {
   const further = 300;
   Object.assign(shot, {
     guess: shot.guess === 'on' ? 'back' : 'on',
     sure: !shot.sure,
-    fired: !shot.fired,
     chance: { on: 0.1, stop: 0.3, back: 0.6 },
     middle: { on: shot.middle.on + further, stop: shot.middle.stop + further, back: shot.middle.back + further },
-    aim: shot.aim + further,
   });
+
+  // Where a test shot lands has nothing to do with a guess, so the player sees that.
+  if (!shot.test) Object.assign(shot, { fired: !shot.fired, aim: shot.aim + further });
 }
 
 /** One picture of a recorded run, to lay it beside the design. Runs count from 0, steps from 1. */
