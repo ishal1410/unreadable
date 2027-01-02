@@ -72,6 +72,9 @@ let sinceMessage = 0;
 /** The line's pictures since the last count began: how many, how many came late, and the longest gap in ms. */
 let counted = { pictures: 0, late: 0, slowest: 0 };
 
+/** This window was hidden and has drawn nothing since. */
+let wasHidden = false;
+
 window.game = {
   get screen() { return screen; },
   get run() { return run; },
@@ -88,6 +91,7 @@ addEventListener('keydown', keyDown);
 addEventListener('keyup', ({ code }) => keyUp(code));
 addEventListener('blur', letGo);
 addEventListener('pagehide', letGo);
+document.addEventListener('visibilitychange', () => { wasHidden ||= !document.hidden; });
 slowButton.addEventListener('click', () => setSlow(!slow));
 channel.addEventListener('message', ({ data }) => forLine ? fromThePlayer(data) : fromTheLine(data));
 
@@ -268,6 +272,11 @@ function keepUp(gap) {
 }
 
 function countPicture(gap) {
+  // A hidden window gets no pictures, so this gap says nothing about how smoothly it runs.
+  if (wasHidden) {
+    wasHidden = false;
+    return;
+  }
   counted.pictures++;
   if (gap > 20) counted.late++;
   counted.slowest = Math.max(counted.slowest, gap);

@@ -753,9 +753,23 @@ const checks = {
     // One picture comes late, and one thing goes wrong.
     line.nextPicture(0.2);
     line.reportError(new Error('One error in the second window on purpose'));
-    for (let pictures = 0; pictures < 60; pictures++) passTogether([player, line], 1 / 60);
-    const { late, slowest, errors } = reports().at(-1);
-    same([late, Math.round(slowest), errors], [1, 200, 1]);
+    const afterASecond = () => {
+      for (let pictures = 0; pictures < 60; pictures++) passTogether([player, line], 1 / 60);
+      const { late, slowest, errors } = reports().at(-1);
+      return [late, Math.round(slowest), errors];
+    };
+    same(afterASecond(), [1, 200, 1]);
+
+    // Nobody saw the gap while this window was minimised and the run went on. The next one counts again.
+    passTime(player, 0.05);
+    for (const hidden of [true, false]) {
+      Object.defineProperty(line.document, 'hidden', { configurable: true, value: hidden });
+      line.document.dispatchEvent(new line.Event('visibilitychange'));
+    }
+    line.nextPicture(60);
+    same(afterASecond(), [1, 200, 1]);
+    line.nextPicture(0.3);
+    same(afterASecond(), [2, 300, 1]);
 
     // They count anew for each run.
     while (player.game.screen !== 'card') passTogether([player, line], 0.05);
