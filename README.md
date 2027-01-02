@@ -2,7 +2,7 @@
 
 A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, and a camera on three legs learns how you move. It takes its picture where it expects you to be 0.9 seconds later. Stay blurry.
 
-**It is still being built, but you can already play a run** on [the page](https://ishal1410.github.io/unreadable/), with the arrow keys or with A and D: the count, five test shots, 28 that count, and your points. While nobody plays, the page shows its title, a piece of a run from the line's side, and a joke. Every run is on another night: in the stands, in the code or in the woods. Two switches on the title make it slower and calmer. [The same page with `?line`](https://ishal1410.github.io/unreadable/?line), in a second window of the same browser, is the screen for the people in line: it shows his guess before each shot. Open only one window of the game itself next to it. After opening or reloading the game, press a key in its own window once, because a browser lets no page play sound before that. What is missing is the rest of the card and the day's board. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
+**It is still being built, but you can already play a run** on [the page](https://ishal1410.github.io/unreadable/), with the arrow keys or with A and D: the count, five test shots, 28 that count, and a card at the end. On it stand the word you have earned, your points, every picture he took of you, and what gave you away. The right arrow key shows the run once more as the people in line saw it, and the left one goes on. While nobody plays, the page shows its title, a piece of a run from the line's side, and a joke. Every run is on another night: in the stands, in the code or in the woods. Two switches on the title make it slower and calmer. [The same page with `?line`](https://ishal1410.github.io/unreadable/?line), in a second window of the same browser, is the screen for the people in line: it shows his guess before each shot. Open only one window of the game itself next to it. After opening or reloading the game, press a key in its own window once, because a browser lets no page play sound before that. What is missing: three letters for your name, the day's board, a page for the staff, and playing with the mouse or a finger. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
 The idea, a prototype with its design, the forty recorded runs, the keys of three recorded pieces for the show, and the spec are older than this repo. They were made with Claude Code outside Rider. From that prototype come the numbers and sentences the tests compare with, and the shapes, colours, times and words of everything you see. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
@@ -25,7 +25,7 @@ Then eighteen players with different habits play forty runs each. A second count
 
 What these texts claim about the rules is tested too, for example that a fixed pattern ends on READ. In [ClaimTests.cs](Tests/ClaimTests.cs) the name of each test is the claim. Numbers marked "prototype" are the exception, because nothing in this repo can show them.
 
-The page tests itself at `http://localhost:5000/?check`. So far it has thirty-eight checks. Together they take about four minutes on the PC it is built on, depending on the browser and on what else the PC does:
+The page tests itself at `http://localhost:5000/?check`. So far it has forty-three checks. Together they take about five minutes on the PC it is built on, depending on the browser and on what else the PC does:
 
 1. C# gives the right eight numbers.
 2. The numbers of a run and its shots fit together, step by step.
@@ -47,28 +47,33 @@ The page tests itself at `http://localhost:5000/?check`. So far it has thirty-ei
 18. If the system asks for less motion, the page follows from its first picture on.
 19. With less motion nothing jumps, grows or turns.
 20. A run goes from the count to the points, and takes 60 seconds at most.
-21. After each shot you see, read and hear what happened. A test shot never looks or sounds like a READ.
-22. The last key pressed wins.
-23. Whoever walks away gets the show back.
-24. "Slower" makes all of it slower, and only for one visitor.
-25. Only the four keys start a run, and they do nothing else.
-26. An error in one picture or a long wait does no harm to a run.
-27. The sound of a whole run never gets too loud for the speakers.
-28. The first READ of a run comes once more from the line's side, with his photo standing there before you.
-29. The line sees the same run as the player, shot for shot, and never a word that is meant for the player.
-30. The second window joins at any moment: in the count, in a run, in the look back, on the card.
-31. It goes back to the show by itself when the player's window is gone, and follows the next run.
-32. Keys work whichever of the two windows was clicked last.
-33. The second window says once a second how it is doing.
-34. Every file it needs without a network is there and is the right one.
-35. After one visit the browser has stored these files.
-36. The forty recorded runs come out the same in the browser.
-37. Hundreds of runs don't take more and more memory.
-38. It asks only for its own files.
+21. The card says what the rules say, and shows every picture he took: as many as he took, as sharp as they were.
+22. The points run up, and each part of the name is taped on with a sound of its own.
+23. On the card left goes on and right shows the replay, but not before 1.4 seconds. From the replay any key leads back.
+24. The replay shows the run once more from the side of the line: his pictures in normal time, and the rest faster.
+25. In a wider font no word leaves the card, its button or its place on a photo.
+26. After each shot you see, read and hear what happened. A test shot never looks or sounds like a READ.
+27. The last key pressed wins.
+28. Whoever walks away gets the show back.
+29. "Slower" makes all of it slower, and only for one visitor.
+30. Only the four keys start a run, and they do nothing else.
+31. An error in one picture or a long wait does no harm to a run.
+32. The sound of a whole run never gets too loud for the speakers.
+33. The first READ of a run comes once more from the line's side, with his photo standing there before you.
+34. The line sees the same run as the player, shot for shot, and never a word that is meant for the player.
+35. The second window joins at any moment: in the count, in a run, in the look back, on the card.
+36. It goes back to the show by itself when the player's window is gone, and follows the next run.
+37. Keys work whichever of the two windows was clicked last.
+38. The second window says once a second how it is doing.
+39. Every file it needs without a network is there and is the right one.
+40. After one visit the browser has stored these files.
+41. The forty recorded runs come out the same in the browser.
+42. Hundreds of runs don't take more and more memory.
+43. It asks only for its own files.
 
-Checks 5 to 33 look at no picture and hear no sound. They read what the page asks its canvas to draw and its sound to play. From 7 on they open the page in a frame and press its keys, with a clock that runs faster than a real one. Where the line's window takes part there are two frames, and what one says reaches the other at once.
+Checks 5 to 38 look at no picture and hear no sound. They read what the page asks its canvas to draw and its sound to play. From 7 on they open the page in a frame and press its keys, with a clock that runs faster than a real one. Where the line's window takes part there are two frames, and what one says reaches the other at once.
 
-The development server can't do 34, 35 and 38. They need the page as it goes online, and any small web server, for example Python's:
+The development server can't do 39, 40 and 43. They need the page as it goes online, and any small web server, for example Python's:
 
 ```powershell
 dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"

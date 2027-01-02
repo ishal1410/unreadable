@@ -52,12 +52,17 @@ export const titleLength = 6;
 export const jokeLength = 3.9;
 export const flashAt = 1.8;
 
+/** From here on the card answers. After `cardAtRest` nothing on it moves any more but he himself. */
+export const cardAnswers = 1.4;
+export const cardAtRest = 9;
+
 /** A photo needs this long from his hands to its peg. */
 const flightTime = 0.2;
 
 /** One row for each night. Nothing else may ask which night it is. */
 const nights = {
   cloud9: {
+    place: 'the stands',
     colours: ['#00AEEF', '#FFFFFF'],
     grey: '#8E8D8A',
     tree: fan,
@@ -68,6 +73,7 @@ const nights = {
     jump: 20,
   },
   jetbrains: {
+    place: 'the code',
     colours: ['#FCF84A', '#FFFFFF'],
     grey: '#F2F1ED',
     tree: linesOfCode,
@@ -80,6 +86,7 @@ const nights = {
     jump: 0,
   },
   home: {
+    place: 'the woods',
     colours: ['#19C79C', '#19C79C'],
     grey: '#6E6D6B',
     tree: pine,
@@ -92,6 +99,11 @@ const nights = {
 
 /** The names of all nights, in the order in which they follow each other. */
 export const nightNames = Object.keys(nights);
+
+/** Where one of them is, in words for the button. */
+export function placeOf(name) {
+  return nights[name].place;
+}
 
 // ---- The stage ----
 
@@ -412,6 +424,12 @@ export function pictureOf(shot, nth) {
   };
 }
 
+/** All he took after the test shots, in order, as they lie on the card. */
+export function picturesOf(shots) {
+  const taken = shots.filter(({ test, fired }) => !test && fired);
+  return taken.map((shot, i) => pictureOf(shot, taken.slice(0, i).filter(({ hit }) => hit).length));
+}
+
 /** "Again." is for a move that he has named at the last READ too. */
 function rememberRead(scene) {
   const { did, guess } = scene.landed.shot;
@@ -427,11 +445,15 @@ function rememberRead(scene) {
  * One whole picture, from the back to the front. `side` is 'player' or 'line', and `pace` is how fast the game runs: 1,
  * or less with "Slower". `calm` is "Less motion". With `lookBack` the words say how long ago it was, and not how good
  * his guesses are. `show` is for a piece of a recorded run while nobody plays, seen from the line's side: in whose
- * window it is, and whether somebody plays with a finger.
+ * window it is, and whether somebody plays with a finger. `replay` is for the player's own run, seen from there too:
+ * whether it is `fast` just now, and the same about the finger.
  */
-export function drawRun(scene, side, { pace = 1, calm = false, lookBack = false, show = null } = {}) {
+export function drawRun(scene, side, { pace = 1, calm = false, lookBack = false, show = null, replay = null } = {}) {
   startPicture();
   const now = momentOf(scene, side, pace, calm);
+
+  // A shot without a picture lands while it is fast. What is left of it would come out of nowhere.
+  if (replay && (replay.fast || now.kind === 'none')) Object.assign(now, onlyWatching(now));
   const { forLine, warning, mind, landed, kind, age, away, start } = now;
   const read = kind === 'read';
   forest(now);
@@ -454,10 +476,11 @@ export function drawRun(scene, side, { pace = 1, calm = false, lookBack = false,
   if (show) lowerEdgeOfTheShow(now, show);
   else {
     pointsAtTheEdge(now);
-    timeAtTheEdge(now);
+    if (replay) words(replay.touch ? 'Tap: back' : 'Any key: back', 1520, 880, 38, white, 'right');
+    else timeAtTheEdge(now);
   }
   if (lookBack) howLongAgo(now);
-  else if (forLine) wordsForTheLine(now, show);
+  else if (forLine) wordsForTheLine(now, show, replay);
   if (read && away < 1) pictureHeHoldsUp(now);
 }
 
@@ -500,8 +523,27 @@ function momentOf(scene, side, pace, calm) {
 
     up: calm ? Number(readAge >= 0.08) : overshoot(readAge, 0.09, 0.36, 1.2),
     away: calm ? Number(flies) : flown,
+    blinks: clock % 3.7 < 0.12,
     newest: !calm && pegs.find(({ arrives }) => clock >= arrives && clock - arrives < 0.8),
     place: onStage(run.x, scene),
+  };
+}
+
+/**
+ * As if there were no warning, and no shot without a picture. Eight times as fast he would only fidget. What has begun
+ * goes on.
+ */
+function onlyWatching({ kind, lean }) {
+  return {
+    warning: null,
+    mind: null,
+    warned: longTime,
+    soon: longTime,
+    blinks: false,
+
+    // Where it comes to rest. Each warning gives it a push.
+    arm: { at: -1.5 * lean.at },
+    ...kind === 'none' && { landed: null, kind: undefined, age: longTime },
   };
 }
 
@@ -655,31 +697,181 @@ function pictureOfThePeople(seconds, shot, he) {
 
 // ---- The card ----
 
-/** So far only the points. `seconds` is how long it has been there, and `far` the scene's, where the run has ended. */
-export function drawCard(points, shown, far, calm = false) {
-  startPicture();
+/** In letters of tape. A card can earn a part of it or all of it. */
+const wholeName = 'UNREADABLE';
+const nameHeight = 104;
+const nameLeft = 800 - widthOfTape(wholeName, nameHeight) / 2;
 
-  // After 9 s everything on the card has come to rest.
-  const seconds = calm ? 9 : shown;
-  const he = heOnTheCard(seconds);
-  forest({ sky: { colour: 2, since: -longTime }, clock: seconds, far, calm });
-  stringWithPhotos({ pegs: [], clock: seconds });
+/** The words on the card begin here, and they have so much room. */
+const cardLeft = 264;
+const cardWidth = 1072;
+
+/**
+ * What you have earned. `card` is what the rules say about the run, and `pictures` are those of picturesOf(). `seconds`
+ * is how long the card has been there, and `side` 'player' or 'line'. `pegs` and `far` are the scene's, where the run
+ * has ended, and `calm` is "Less motion".
+ */
+export function drawCard(card, pictures, seconds, side, { pegs, far, calm }) {
+  startPicture();
+  const now = { clock: calm ? cardAtRest : seconds, far, calm };
+  const { clock } = now;
+  const letters = lettersOf(card);
+  const end = endOfTheName(card, letters);
+  const he = heOnTheCard(clock, card, letters, end);
+  forest({ ...now, sky: { colour: 2, since: -longTime } });
+  stringWithPhotos({ ...now, pegs: [] });
+  if (clock < 0.5) pegs.forEach((peg, i) => photoFallsOff(peg, i, now));
   camera(he);
-  pullOpen({ w: 1160, h: 616, y: 232, open: overshoot(seconds, 0, 0.3, 0.8), rise: he.y }, () => {
-    const counted = Math.round(points * arrive(seconds, 0.5, 1.3));
-    words(counted.toLocaleString('en-US'), 1336, 466, 68, ink, 'right');
+  if (card.word === wholeName) whatFlies(clock - end, { x: 800, y: 300, pieces: 34, speed: 1500, length: 1.3 });
+  pullOpen({ w: 1160, h: 616, y: 232, open: overshoot(clock, 0, 0.3, 0.8), rise: he.y }, () => {
+    nameOnTheCard(clock, letters);
+    if (card.word !== wholeName) whatIsMissing(clock, card, end);
+    pointsAndSentences(clock, card);
+    pictures.forEach((picture, i) => pictureOnTheCard(picture, i, pictures.length, clock));
+    if (side === 'line') whoIsNext(clock);
   });
 }
 
-function heOnTheCard(seconds) {
-  const reads = seconds < 1.4;
-  const blinks = seconds % 3.7 < 0.12;
+/** When each letter of the name is taped on. One that you haven't earned never is. */
+function lettersOf({ word, points }) {
+  const un = word === 'READ' ? Infinity : whenPointsPass(numbers.unread / points);
+  const able = word === wholeName ? whenPointsPass(numbers.unreadable / points) : Infinity;
+  return [...wholeName].map((_, i) => {
+    if (i < 2) return un + 0.05 * i;
+    return i < 6 ? 0.28 + 0.05 * (i - 2) : able + 0.05 * (i - 6);
+  });
+}
+
+/** The points run up by arrive(), so this is where that one reaches the same part of them. */
+function whenPointsPass(part) {
+  return 0.5 + 0.8 * (1 - Math.cbrt(1 - part));
+}
+
+/** From here on he has nothing more to add, and looks at you. */
+function endOfTheName({ word }, letters) {
+  return word === wholeName ? letters.at(-1) + 0.12 : 1.4;
+}
+
+/** What is heard while the card comes, in order: when, which sound, and what it is given. */
+export function soundsOfTheCard(card) {
+  const letters = lettersOf(card);
+  const earned = letters.filter(time => time < Infinity);
+  const ticks = Array.from({ length: card.points ? 14 : 0 }, (_, k) => [whenPointsPass(k / 14), 'tick', k / 14]);
+  const sounds = [...earned.map(time => [time, 'strip']), ...ticks, [letters[2], 'rung', 0]];
+  if (card.word !== 'READ') sounds.push([letters[0], 'rung', 1]);
+  if (card.word === wholeName) sounds.push([letters.at(-1) + 0.1, 'win']);
+  return sounds.sort(([one], [other]) => one - other);
+}
+
+/** How far the two buttons under the sentences have come up, from 0 to 1. At 0 they aren't there at all. */
+export function buttonsOfTheCard(seconds, calm) {
+  return calm ? Number(seconds >= 1.3) : arrive(seconds, 1.3, 1.5);
+}
+
+function heOnTheCard(seconds, { word }, letters, end) {
+  const reads = seconds < end;
+  const all = word === wholeName;
+  const pushed = letters.reduce((sum, time) => sum + fade(seconds - time, 0.1), 0);
   return {
     ...atRest(),
-    y: -62 + 2 * Math.sin(2.1 * seconds),
+    y: -62 + 2 * Math.sin(2.1 * seconds) + 7 * pushed,
+    arm: all ? -0.55 * arrive(seconds, end, end + 0.3) : 0,
     gaze: [0, reads ? 21 : 10],
-    lid: reads ? between(1, 0.1, arrive(seconds, 0.1, 0.2)) : blinks ? 1 : 0.36,
+    pupil: all && !reads ? 20 : 27,
+    lid: reads ? between(1, 0.1, arrive(seconds, 0.1, 0.2)) : lidAfterTheName(seconds, word, end),
+    tilt: word === 'UNREAD' && !reads ? 0.2 : 0,
   };
+}
+
+/** If you got all of the name he needs a moment before he can look again. */
+function lidAfterTheName(seconds, word, end) {
+  if (word === wholeName) return seconds < end + 1.1 ? 1 : 0.5;
+  if (seconds % 3.7 < 0.12) return 1;
+  return word === 'READ' ? 0.2 : 0.36;
+}
+
+/** They belong to the card now. */
+function photoFallsOff(peg, i, now) {
+  if (!peg.picture) return;
+  const [x, y] = onPeg(peg, now);
+  pen.save();
+  pen.translate(x, y + 1700 * now.clock ** 2);
+  pen.rotate((i % 2 ? 2 : -2) * now.clock);
+  photo(peg.picture, hungWidth, hungWidth);
+  pen.restore();
+}
+
+/** All of it lies there in pale letters, and what you have earned is taped onto that. */
+function nameOnTheCard(seconds, letters) {
+  tape(wholeName, nameLeft, 270, nameHeight, undefined, '#E4E3E6');
+  tape(wholeName, nameLeft, 270, nameHeight, i => slapped(seconds - letters[i], 1.8, 0.08));
+}
+
+/** On a tag, over the letters that you haven't earned. */
+function whatIsMissing(seconds, { word, points }, end) {
+  const grown = overshoot(seconds, end, end + 0.2, 2.6);
+  if (!grown) return;
+  const read = word === 'READ';
+  const missing = (read ? numbers.unread : numbers.unreadable) - points;
+  const text = `${withComma(missing)} pts short`;
+  const size = read ? fitting(text, 30, 224) : 38;
+  const w = widthOf(text, size) + 40;
+
+  // So many widths of a strip from the left edge of the name: where it should be, and where it has to end.
+  const [middle, edge] = read ? [4.875, 10.1] : [45.125, 56.1];
+  const strip = nameHeight / 6;
+  pen.save();
+  pen.translate(nameLeft + Math.min(middle * strip, edge * strip - w / 2), 322);
+  pen.rotate(-0.05);
+  pen.scale(grown, grown);
+  box(-w / 2, -0.84 * size, w, 1.64 * size, 10);
+  fill(ink);
+  words(text, 0, 0.34 * size, size, white, 'center');
+  pen.restore();
+}
+
+function pointsAndSentences(seconds, { points, lines: [pictures, habit, nextTime] }) {
+  words(withComma(Math.round(points * arrive(seconds, 0.5, 1.3))), 1336, 466, 68, ink, 'right');
+  const besideThePoints = 1040 - widthOf(withComma(points), 68);
+  slideIn(pictures, 454, fitting(pictures, 38, besideThePoints), seconds - 0.3);
+  slideIn(habit, 648, fitting(habit, 42, cardWidth), seconds - 0.95);
+  slideIn(nextTime, 692, fitting(nextTime, 34, cardWidth), seconds - 1.05);
+}
+
+function slideIn(text, y, size, since) {
+  const there = arrive(since, 0, 0.18);
+  if (!there) return;
+  pen.save();
+  pen.globalAlpha = there;
+  words(text, cardLeft - 26 * (1 - there), y, size, ink);
+  pen.restore();
+}
+
+/** Number `i` of `count`. All of them fit: with many they get smaller, and with even more there are two rows. */
+function pictureOnTheCard(picture, i, count, seconds) {
+  const comes = 0.4 + i * Math.min(0.03, 0.5 / count);
+  const size = overshoot(seconds, comes, comes + 0.16, 2);
+  if (!size) return;
+  const twoRows = count > 19;
+  const inARow = twoRows ? Math.ceil(count / 2) : count;
+  const row = Math.floor(i / inARow);
+  const w = twoRows ? 50 : Math.min(hungWidth, cardWidth / count - 6);
+  const toTheNext = Math.min((cardWidth - w) / (inARow - 1), twoRows ? 110 : 150);
+  pen.save();
+  pen.translate(cardLeft + w / 2 + i % inARow * toTheNext, twoRows ? 504 + 72 * row : 535);
+  pen.rotate(0.3 * (1 - size));
+  photo(picture, hungWidth, w * size);
+  pen.restore();
+}
+
+/** Where the player has the two buttons. */
+function whoIsNext(seconds) {
+  const grown = overshoot(seconds, 1.4, 1.6, 2);
+  if (!grown) return;
+  pen.save();
+  growAround(cardLeft, 800, grown);
+  words("Who's next?", cardLeft, 800, 88, ink);
+  pen.restore();
 }
 
 // ---- How he carries himself ----
@@ -755,7 +947,7 @@ function pupil({ calm, warning, warned, kind, age }) {
 }
 
 /** His eyelid: 0 is open, 1 is shut. */
-function lid({ run, clock, warning, warned, kind, age, readAge, landed, away }) {
+function lid({ run, blinks, warning, warned, kind, age, readAge, landed, away }) {
   const end = numbers.length - 0.8;
   if (run.time > end) return share(run.time, end, end + 0.6);
   if (warning) return 0.14 * fade(warned, 0.1);
@@ -765,7 +957,7 @@ function lid({ run, clock, warning, warned, kind, age, readAge, landed, away }) 
   }
   if (kind === 'none') return between(1, 0.42, arrive(age, 0.2, 0.28));
   if (kind === 'unread') return 0.36 * arrive(age, 0.13, 0.24);
-  return clock % 3.7 < 0.12 ? 1 : 0.14;
+  return blinks ? 1 : 0.14;
 }
 
 /** How far his eye has moved from the middle of the lens: down at his picture, or to a place on the stage. */
@@ -1032,14 +1224,16 @@ function slappedOn({ calm, landed, readAge, pace }) {
 }
 
 /** The size of something that is being slapped on: 0 before, then large, then 1. */
-function slapped(since, large) {
-  return since < 0 ? 0 : between(large, 1, arrive(since, 0, 0.07));
+function slapped(since, large, length = 0.07) {
+  return since < 0 ? 0 : between(large, 1, arrive(since, 0, length));
 }
 
 function wordsSlappedOn(text, y, size) {
+  // In another font than the usual ones they would touch the letters of READ.
+  const high = fitting(text, 30, 220);
   pen.save();
-  growAround(212 - widthOf(text, 30) / 2, y - 10, size);
-  words(text, 212, y, 30, ink, 'right');
+  growAround(212 - widthOf(text, high) / 2, y - 10, size);
+  words(text, 212, y, high, ink, 'right');
   pen.restore();
 }
 
@@ -1057,7 +1251,10 @@ function you(now) {
   const jump = missed ? 44 * swell(age, landed.pause) : 0;
   yourShadow(place, jump);
   for (const turn of turns) dust(turn, now);
-  if (missed) whatFlies(now);
+  if (missed) {
+    const pieces = 5 + Math.round(Math.min(landed.shot.points, 240) / 16);
+    whatFlies(age, { x: place, y: ground - 130, pieces, speed: 820, length: 0.62, steeper: landed.room });
+  }
 
   // Squashed by every turn and by the landing after a jump.
   const squash = 0.13 * (1 - share(sinceTurn, 0, 0.16))
@@ -1105,23 +1302,22 @@ function dust({ x, at }, now) {
   }
 }
 
-/** When you get away something flies, and the less he expected it, the more. */
-function whatFlies({ landed, age, place }) {
-  if (age >= 0.62) return;
+/** When you get away something flies, and the less he expected it, the more. Also when you get all of the name. */
+function whatFlies(age, { x, y, pieces, speed: fastest, length, steeper }) {
+  if (age < 0 || age >= length) return;
   const { w, h, radius } = night.flies;
-  const pieces = 5 + Math.round(Math.min(landed.shot.points, 240) / 16);
-  const size = 1 - 0.7 * share(age / 0.62, 0.6, 1);
+  const size = 1 - 0.7 * share(age / length, 0.6, 1);
   for (let i = 0; i < pieces; i++) {
     const side = i % 2 ? 1 : -1;
 
     // Steeper on the side where his words will stand.
-    const lowest = side === landed.room ? 0.34 : 0.06;
+    const lowest = side === steeper ? 0.34 : 0.06;
     const angle = Math.PI * between(lowest, 0.48, 0.7549 * i % 1);
-    const speed = 820 * (0.4 + 0.6 * (0.5698 * i % 1));
+    const speed = fastest * (0.4 + 0.6 * (0.5698 * i % 1));
     const sideways = side * (30 + Math.cos(angle) * speed * age);
     const up = Math.sin(angle) * speed * 1.15 * age - 900 * age ** 2;
     pen.save();
-    pen.translate(place + sideways, ground - 130 - up);
+    pen.translate(x + sideways, y - up);
     pen.rotate(i + age * (5 + 4 * (i % 3)));
     pen.scale(size, size);
     box(-w / 2, -h / 2, w, h, radius);
@@ -1217,7 +1413,7 @@ function pullOpen({ w, h, y, hands = y + h / 2, open, rise }, writeOnIt) {
 function pointsAtTheEdge({ calm, points, pointsAt, clock }) {
   pen.save();
   growAround(80, 884, calm ? 1 : 1 + 0.2 * swell(clock - pointsAt, 0.26));
-  words(Math.round(points).toLocaleString('en-US'), 80, 884, 62, white);
+  words(withComma(Math.round(points)), 80, 884, 62, white);
   pen.restore();
 }
 
@@ -1240,13 +1436,14 @@ function lowerEdgeOfTheShow({ running, dir }, { side, touch }) {
 }
 
 /** In the show whoever stands in front of the player's window is the next player, and not in the line. */
-function wordsForTheLine({ calm, run, landed, kind, age, readAge }, show) {
+function wordsForTheLine({ calm, run, landed, kind, age, readAge }, show, replay) {
   if (run.shots.length < numbers.tests) {
     words('Warm-up', 80, 262, 46, white);
     return;
   }
   const forThePlayer = ['The crowd sees', 'his guess.', "You won't."];
-  const lines = show?.side === 'player' ? forThePlayer : ['You see his guess.', "The player can't."];
+  const forTheLine = replay ? ['What the', 'crowd saw'] : ['You see his guess.', "The player can't."];
+  const lines = show?.side === 'player' ? forThePlayer : forTheLine;
   lines.forEach((line, i) => words(line, 1520, 262 + 56 * i, 46, white, 'right'));
 
   // A READ counts only when the word is on the picture.
@@ -2233,6 +2430,11 @@ function arrowKey(left, y, way, pressed) {
 
 function font(size) {
   return `800 ${size}px "Avenir Next", "Segoe UI", system-ui, sans-serif`;
+}
+
+/** For thousands. */
+export function withComma(number) {
+  return number.toLocaleString('en-US');
 }
 
 function widthOf(text, size) {

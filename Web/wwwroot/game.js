@@ -1,13 +1,14 @@
-// A run for the player: the keys, the clock, the screens, and when something is heard. The show while nobody plays. And
-// the same in a second window for the line, which plays the same keys. The rules are in C#, and what it looks and
-// sounds like is in look.js.
+// A run for the player: the keys, the clock, the screens, and when something is heard. After it come the card and the
+// replay, and the show while nobody plays. And the same in a second window for the line, which plays the same keys. The
+// rules are in C#, and what it looks and sounds like is in look.js.
 //
 // Nothing in the player's window may depend on what he expects before a shot has landed. The player could see or hear
-// it.
-import { ready, numbers, newRun, step, drop, memory, oneStep } from './rules.js';
+// it. The replay shows it, but by then the run is over.
+import { ready, numbers, newRun, step, card as cardOf, drop, memory, oneStep } from './rules.js';
 import {
-  stage, nightNames, setNight, newScene, moveScene, drawRun, drawTitle, drawHoldStill, drawCard,
-  titleLength, jokeLength, flashAt, wakeSound, play,
+  stage, nightNames, placeOf, setNight, newScene, moveScene, drawRun, drawTitle, drawHoldStill, drawCard, picturesOf,
+  buttonsOfTheCard, soundsOfTheCard, withComma, titleLength, jokeLength, flashAt, cardAnswers, cardAtRest, wakeSound,
+  play,
 } from './look.js';
 
 /** A run begins this long before 0, for the 3, 2, 1. */
@@ -40,14 +41,40 @@ const pieces = [
   },
 ];
 
+/** What a step gives back when a shot has landed. */
+const landings = ['in', 'out', 'none'];
+
 /** The steps before `from` take too long for one picture. */
 const stepsPerPicture = 100;
 
 const ways = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 };
 
+/** What the card does at a key. */
+const answers = {
+  ArrowLeft: begin, KeyA: begin, Space: begin, Enter: begin, NumpadEnter: begin,
+  ArrowRight: beginReplay, KeyD: beginReplay,
+};
+
+/** They do nothing by themselves, or something in the browser. So they aren't "any key". */
+const notAnyKey = /^(Control|Shift|Alt|Meta|Tab|F\d|Audio|Volume)/;
+
+/** What lies between his pictures is so many times as fast in the replay. */
+const timesAsFast = 8;
+
+/** Whoever presses twice would miss the replay, or the card after it. */
+const pressesTwice = 0.3;
+
 const canvas = document.querySelector('canvas');
 const slowButton = document.querySelector('#slow');
 const calmButton = document.querySelector('#calm');
+
+/** On the card: to the next run, and to the replay. */
+const againButton = document.querySelector('#again');
+const crowdButton = document.querySelector('#crowd');
+const cardButtons = [againButton, crowdButton];
+
+/** What the card says, for whoever can't see it. */
+const readOut = document.querySelector('#told');
 
 /** What the system says about motion. */
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,7 +86,7 @@ const forLine = side === 'line';
 /** Between the two windows. Each gets what the other kind says and leaves the rest alone. */
 const channel = new BroadcastChannel('unreadable');
 
-/** 'show', 'count', 'run', 'look back' or 'card', and for how many seconds it has been there. */
+/** 'show', 'count', 'run', 'look back', 'card' or 'replay', and for how many seconds it has been there. */
 let screen, shown;
 
 /**
@@ -74,6 +101,19 @@ let piece = null;
 let night;
 let run = null;
 let scene = null;
+
+/** What the rules say about the run that is over, until the next one. */
+let card = null;
+
+/** What the card still has to play, as soundsOfTheCard() gives it. */
+let sounds = [];
+
+/** From this time of the card on it answers. */
+let answersFrom;
+
+/** The button that had the focus when the replay began. */
+let focused;
+
 let slow = false;
 let calm = false;
 let errors = 0;
@@ -101,7 +141,7 @@ let played, told;
 
 /**
  * The scene of the same run once more. At each warning it waits until the shot has landed, because the look back begins
- * there. Nobody needs it after the first READ.
+ * there. Nobody needs it after the first READ, until the replay makes a new one.
  */
 let past = null;
 
@@ -126,7 +166,8 @@ let wasHidden = false;
 window.game = {
   get screen() { return screen; },
   get run() { return run; },
-  get scene() { return scene; },
+  get scene() { return screen === 'replay' ? past : scene; },
+  get card() { return card; },
   get slow() { return slow; },
   get calm() { return calm; },
   get night() { return night; },
@@ -142,11 +183,19 @@ addEventListener('blur', letGo);
 addEventListener('pagehide', letGo);
 document.addEventListener('visibilitychange', () => { wasHidden ||= !document.hidden; });
 addEventListener('pointerdown', ({ pointerType }) => { touch = pointerType === 'touch'; });
+for (const sign of ['keydown', 'pointerdown', 'pointermove']) addEventListener(sign, somebodyIsThere);
 slowButton.addEventListener('click', () => {
   setSlow(!slow);
   tellScreen();
 });
 calmButton.addEventListener('click', () => changeCalm(!calm));
+againButton.addEventListener('click', () => answer(begin));
+crowdButton.addEventListener('click', ({ detail }) => {
+  // A click of the mouse gives it the focus, and nobody sees that. The space bar would open the replay again.
+  if (detail) crowdButton.blur();
+  answer(beginReplay);
+});
+canvas.addEventListener('click', leaveReplay);
 
 // Both switches hold for a whole run.
 lessMotion.addEventListener('change', () => { if (screen === 'show') changeCalm(lessMotion.matches); });
@@ -167,8 +216,13 @@ function keyDown(event) {
   const { code, repeat } = event;
   if (event.ctrlKey || event.altKey || event.metaKey) return;
 
-  // The arrows would scroll the page.
-  if (code in ways) event.preventDefault();
+  // The browser presses the button that has the focus, but not over and over while the key stays down.
+  const pressesAButton = /Space|Enter/.test(code) && cardButtons.includes(document.activeElement);
+  if (pressesAButton && !repeat) return;
+
+  // The arrows would scroll the page, and a key that leaves the replay would press a button of the card.
+  const isOurs = code in ways || screen === 'card' && code in answers || screen === 'replay' && !notAnyKey.test(code);
+  if (isOurs) event.preventDefault();
   if (!forLine) {
     press(code, repeat);
     return;
@@ -180,13 +234,23 @@ function keyDown(event) {
 /** A key for the player, from this window or from the line's. */
 function press(code, repeat) {
   if (!repeat) wakeSound();
-  if (!(code in ways)) return;
-  hold(code, repeat);
+  somebodyIsThere();
+  if (code in ways) hold(code, repeat);
   if (repeat) return;
-
-  // Right after a run you may still be running.
-  if (screen === 'show' || screen === 'card' && shown >= 1.4) wanted = true;
+  if (screen === 'card') answer(answers[code]);
+  else if (screen === 'replay' && !notAnyKey.test(code)) leaveReplay();
+  else if (screen === 'show' && code in ways) wanted = true;
   if (wanted && numbers) begin();
+}
+
+/** Right after a run you may still be running, so the card waits a moment. */
+function answer(what) {
+  if (screen === 'card' && shown >= answersFrom) what?.();
+}
+
+/** Whoever does anything at all on the card is still reading it. In a run only the keys count. */
+function somebodyIsThere() {
+  if (screen === 'card') alone = 0;
 }
 
 function hold(code, repeat) {
@@ -218,10 +282,11 @@ function keyNow() {
 
 // ---- The screens ----
 
-function changeScreen(name) {
+function changeScreen(name, seconds = 0) {
   screen = name;
-  shown = 0;
+  shown = seconds;
   document.body.dataset.screen = name;
+  moveButtons();
   tellScreen();
 }
 
@@ -237,14 +302,14 @@ function begin() {
   owed = 0;
   heard = 0;
 
-  // Otherwise the space bar would still press one of them.
-  slowButton.blur();
-  calmButton.blur();
+  // Otherwise the space bar would still press a button.
+  document.activeElement?.blur();
   startRun(countStart);
   tellRun();
 }
 
 function startRun(startsAt) {
+  setCard(null);
   run = newRun(startsAt);
   scene = newScene(run);
   counted = { pictures: 0, late: 0, slowest: 0 };
@@ -258,8 +323,16 @@ function startRun(startsAt) {
 function nextScreen() {
   if (screen === 'count' && run.time >= 0) changeScreen('run');
   if (!run.over) return;
+  setCard(cardOf(run));
+  sounds = soundsOfTheCard(card);
+  answersFrom = cardAnswers;
   dropRun();
   changeScreen('card');
+}
+
+function setCard(given) {
+  card = given;
+  readOut.textContent = card ? `${card.word}. ${withComma(card.points)} points. ${card.lines.join(' ')}` : '';
 }
 
 /** Nobody is there any more. */
@@ -267,6 +340,7 @@ function backToTheShow() {
   dropRun();
   run = null;
   scene = null;
+  setCard(null);
   nextVisitor();
   changeScreen('show');
 }
@@ -332,6 +406,100 @@ function changeCalm(on) {
   if (screen !== 'show') return;
   showTitle();
   tellScreen();
+}
+
+// ---- The card ----
+
+/** Only the player has the two buttons. They come up with the card, by the clock of the game. */
+function moveButtons() {
+  const up = screen === 'card' && !forLine ? buttonsOfTheCard(shown, calm) : 0;
+  const isNew = up > 0 && againButton.hidden;
+  for (const button of cardButtons) {
+    button.hidden = !up;
+    button.style.opacity = up;
+    button.style.translate = `0 ${1.4 * (1 - up)}cqw`;
+  }
+  if (!isNew) return;
+  const next = nextNight();
+  againButton.firstElementChild.textContent = `${next === night ? 'Back' : 'On'} to ${placeOf(next)}`;
+  cardButtons.forEach(fitWords);
+}
+
+/** The words get smaller if they would leave the button. On each side half an em stays free. */
+function fitWords(button) {
+  button.style.removeProperty('--fit');
+  const em = parseFloat(getComputedStyle(button).fontSize);
+  const fit = button.clientWidth / (button.firstElementChild.offsetWidth + em);
+  if (fit < 1) button.style.setProperty('--fit', fit);
+}
+
+function playTheCard() {
+  while (sounds[0]?.[0] <= shown) {
+    const [, name, ...given] = sounds.shift();
+    play(name, ...given);
+  }
+}
+
+// ---- The replay ----
+// The run once more, from the side of the line. Only the player's window has it.
+
+/** Shortly before the first picture that he was sure of. */
+function beginReplay() {
+  const { time } = run.shots.find(({ sure }) => sure);
+  focused = cardButtons.find(button => button === document.activeElement);
+  focused?.blur();
+  past = newScene(newRun(countStart));
+  pastSteps = 0;
+  owed = 0;
+  while (past.run.time < time - 0.4) playStep(past, played[pastSteps++]);
+  changeScreen('replay');
+}
+
+function leaveReplay() {
+  if (screen === 'replay' && shown >= pressesTwice) endReplay();
+}
+
+/** Back to the card. All of it is there at once, and nothing of it is heard again. */
+function endReplay() {
+  dropPast();
+  sounds = [];
+  alone = 0;
+  answersFrom = cardAtRest + pressesTwice;
+  changeScreen('card', cardAtRest);
+  focused?.focus();
+}
+
+function goOnWithTheReplay(seconds) {
+  owed += seconds * pace();
+  while (pastSteps < played.length) {
+    const takes = lengthOfTheNextStep();
+    if (owed < takes) return;
+    owed -= takes;
+    replayOneStep();
+  }
+  endReplay();
+}
+
+/** With less motion the fast parts are left out. */
+function lengthOfTheNextStep() {
+  if (!replayIsFast()) return oneStep;
+  return calm ? 0 : oneStep / timesAsFast;
+}
+
+/** Everything but the pictures that he was sure of, and the pauses. */
+function replayIsFast() {
+  const { time, pause } = past.run;
+  const isNear = ({ sure, time: warned }) => sure && time >= warned - 0.3 && time < warned + numbers.wait + 0.4;
+  return pause <= 0 && !run.shots.some(isNear);
+}
+
+function replayOneStep() {
+  const { turns, running } = past;
+  const happened = playStep(past, played[pastSteps++]);
+  if (replayIsFast()) return;
+  if (happened === 'warning') soundsOfAWarning(past);
+  if (landings.includes(happened)) soundsOfAShot(past);
+  soundOfATurn(past, turns, running);
 }
 
 // ---- The show ----
@@ -445,7 +613,9 @@ function goOn(seconds) {
   // Whoever stood still at the end of the run gets as long to read as anybody else. And something may lie on a key.
   if (screen === 'card' && (Math.min(alone, shown) >= 25 || shown >= 90)) backToTheShow();
   if (screen === 'show') goOnWithTheShow(seconds);
-  if (screen === 'show' || screen === 'card') return;
+  if (screen === 'card') playTheCard();
+  if (screen === 'replay') goOnWithTheReplay(seconds);
+  if (['show', 'card', 'replay'].includes(screen)) return;
   if (alone >= 15) backToTheShow();
   else playOn(seconds);
 }
@@ -476,9 +646,16 @@ function countPicture(gap) {
 
 function draw() {
   if (screen === 'show') drawShow();
-  else if (screen === 'card') drawCard(run.points, shown, scene.far, calm);
+  else if (screen === 'card') drawTheCard();
+  else if (screen === 'replay') drawRun(past, 'line', { pace: pace(), calm, replay: { fast: replayIsFast(), touch } });
   else if (screen === 'look back') drawRun(past, 'line', { pace: pace(), calm, lookBack: true });
   else drawRun(scene, side, { pace: pace(), calm });
+}
+
+function drawTheCard() {
+  const { pegs, far } = scene;
+  drawCard(card, picturesOf(run.shots), shown, side, { pegs, far, calm });
+  moveButtons();
 }
 
 function drawShow() {
@@ -520,10 +697,8 @@ function playOneStep() {
   if (past && scene.landed?.kind === 'read') {
     changeScreen('look back');
     soundsOfAWarning(past);
-  } else if (['in', 'out', 'none'].includes(happened)) soundsOfAShot();
-
-  // Right when the dust goes up.
-  if (scene.turns !== turns) play(running && !scene.running ? 'rustle' : 'scuff');
+  } else if (landings.includes(happened)) soundsOfAShot(scene);
+  soundOfATurn(scene, turns, running);
   if (past && screen !== 'look back') letThePastFollow();
 }
 
@@ -543,7 +718,7 @@ function lookBack() {
   if (pastSteps < played.length - 1) return;
   dropPast();
   changeScreen('run');
-  soundsOfAShot();
+  soundsOfAShot(scene);
 }
 
 // ---- What the two windows say to each other ----
@@ -572,9 +747,10 @@ function tellKeys() {
   if (keys.length) tell({ keys });
 }
 
+/** During the replay this only says that the player's window is there. The line keeps its card. */
 function tellScreen() {
   if (forLine) return;
-  if (screen === 'show' || screen === 'card') tell({ screen: { name: screen, night, slow, calm, show } });
+  if (['show', 'card', 'replay'].includes(screen)) tell({ screen: { name: screen, night, slow, calm, show } });
 }
 
 function fromThePlayer({ run: begun, keys, screen: other }) {
@@ -652,8 +828,7 @@ function soundsOfAWarning({ run, sky }) {
   play('bar', run.shots.length, 1 / pace(), sky.colour === 2);
 }
 
-function soundsOfAShot() {
-  const { kind, pause, shot } = scene.landed;
+function soundsOfAShot({ landed: { kind, pause, shot } }) {
   if (kind === 'none') {
     play('click');
     return;
@@ -663,4 +838,9 @@ function soundsOfAShot() {
   if (kind !== 'unread') return;
   play('away', Math.min(Math.max((shot.points - 75) / 125, 0), 1));
   play('unread');
+}
+
+/** Right when the dust goes up. The last two are from before this step. */
+function soundOfATurn({ turns, running }, turnsBefore, ranBefore) {
+  if (turns !== turnsBefore) play(ranBefore && !running ? 'rustle' : 'scuff');
 }

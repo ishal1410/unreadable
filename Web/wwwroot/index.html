@@ -44,7 +44,7 @@
     p {
       margin: 0;
     }
-    button {
+    #switches button {
       position: absolute;
       left: 4.4%;
       min-height: 24px;
@@ -56,7 +56,7 @@
       font: 800 2cqw/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
       cursor: pointer;
     }
-    button::before {
+    #switches button::before {
       content: "";
       box-sizing: border-box;
       position: absolute;
@@ -67,7 +67,7 @@
       border: 0.28cqw solid #fff;
       border-radius: 0.3cqw;
     }
-    button[aria-pressed="true"]::after {
+    #switches button[aria-pressed="true"]::after {
       content: "";
       position: absolute;
       left: 1.1cqw;
@@ -76,7 +76,7 @@
       height: 0.8cqw;
       background: #fff;
     }
-    button:focus-visible {
+    #switches button:focus-visible {
       outline: 0.4cqw solid #fff;
       outline-offset: 0.3cqw;
     }
@@ -100,11 +100,77 @@
       top: 0;
       white-space: nowrap;
     }
-    [data-side="line"] button,
-    body:not([data-screen="show"]) button,
+    [data-side="line"] #switches button,
+    body:not([data-screen="show"]) #switches button,
     [data-part="piece"] footer,
     [data-screen]:not([data-screen="show"]) footer {
       display: none;
+    }
+    #again,
+    #crowd {
+      position: absolute;
+      top: 79.6%;
+      box-sizing: border-box;
+      height: max(6cqw, 24px);
+      padding: 0;
+      border: 0.38cqw solid #17131A;
+      border-radius: 3cqw;
+      /* In a wide font the words would leave the button, and then the page sets --fit. */
+      font: 800 calc(2.5cqw * var(--fit, 1))/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    #again {
+      left: 16.5%;
+      width: 29.2%;
+      background: #17131A;
+      color: #fff;
+    }
+    #crowd {
+      left: 46.9%;
+      width: 36.6%;
+      background: #fff;
+      color: #17131A;
+    }
+    #again:focus-visible,
+    #crowd:focus-visible {
+      outline: 0.4cqw solid #4350B8;
+      outline-offset: 0.3cqw;
+    }
+    #again:hover,
+    #crowd:hover {
+      transform: translateY(-0.15cqw);
+    }
+    #again:active,
+    #crowd:active {
+      transform: translateY(0.3cqw);
+    }
+    #again span::before,
+    #crowd span::after {
+      content: "";
+      display: inline-block;
+      width: 0.7em;
+      height: 0.84em;
+      background: currentColor;
+      vertical-align: -0.05em;
+    }
+    #again span::before {
+      margin-right: 0.36em;
+      clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    }
+    #crowd span::after {
+      margin-left: 0.36em;
+      clip-path: polygon(100% 50%, 0 0, 0 100%);
+    }
+    /* Only for whoever has the page read out. */
+    #told {
+      position: absolute;
+      top: 0;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   </style>
 </head>
@@ -119,6 +185,9 @@
       <button id="slow" type="button" aria-pressed="false">Slower</button>
       <button id="calm" type="button" aria-pressed="false">Less motion</button>
     </div>
+    <button id="again" type="button" hidden><span></span></button>
+    <button id="crowd" type="button" hidden><span>See what the crowd saw</span></button>
+    <p id="told" aria-live="polite"></p>
   </main>
   <script type="module">
     const params = new URLSearchParams(location.search);

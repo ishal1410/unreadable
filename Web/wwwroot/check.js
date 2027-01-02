@@ -465,6 +465,14 @@ const checks = {
       }
     }
 
+    // The card too. Only its button says where it goes on.
+    const cards = nights.map(({ night, player }) => {
+      const { orders, notes } = passTime(player, 2);
+      namesNobody(`card, ${night}`, [...allWords(orders), ...wordsOfThePage(player)]);
+      return JSON.stringify([...toRead(orders), ...notes]);
+    });
+    same(new Set(cards).size, 1);
+
     // But the forest is another one on each of them.
     const forests = nights.map(({ player }) => {
       const { orders } = passTime(player, 0.05);
@@ -556,7 +564,7 @@ const checks = {
       await until(part);
 
       // Not every computer has the font that the page asks for first, and the others are wider.
-      for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+      for (const font of ['', widerFont]) {
         const places = [slow, calm].map(button => {
           button.style.fontFamily = font;
           const { left, top, right, bottom, height } = button.getBoundingClientRect();
@@ -687,6 +695,16 @@ const checks = {
         for (const { orders } of pictures) standsStill(place, orders, life);
       }
 
+      // On the card everything is there at once, and nothing of it moves again.
+      const first = passTogether([player, line], 0.05);
+      passTogether([player, line], 1.27);
+      const button = player.document.querySelector('#crowd');
+      same([file.name, button.checkVisibility(), button.style.opacity], [file.name, true, '1']);
+      const later = passTogether([player, line], 3);
+      first.forEach(({ orders }, i) => {
+        if (inWords(orders) !== inWords(later[i].orders)) throw new Error(`${file.name}: the card moves`);
+      });
+
       // The switch is only on the show.
       release(player);
       passTogether([player, line], 25.1);
@@ -733,11 +751,396 @@ const checks = {
     press(page, 'ArrowLeft');
     release(page);
     same(page.game.screen, 'card');
-    const { words } = passTime(page, 0.5);
-    same(words, [run.points.toLocaleString('en-US')]);
+    passTime(page, 0.5);
     startRun(page);
     const { time, points, shots } = page.game.run;
     same([time, points, shots.length, page.game.errors], [-2.4, 0, 0, 0]);
+    page.frameElement.remove();
+  },
+
+  async 'The card says what the rules say, and shows every picture he took'() {
+    const { rules, numbers: { unread, unreadable }, recorded } = await rulesAndRuns();
+    const page = await openPage();
+    const told = page.document.querySelector('#told');
+    const faces = new Map();
+    for (const number of [0, 12, 23, 26, 27, 34, 36, 37, 39]) {
+      const file = recorded[number];
+      startAsRecorded(page);
+      same([file.name, page.game.card, told.textContent], [file.name, null, '']);
+      playToTheCard(page, file);
+      const { run, card, night } = page.game;
+      const wanted = cardOf(rules, file);
+      same([file.name, card], [file.name, wanted]);
+      const { word, points, sharp, taken, lines } = wanted;
+      const inTotal = points.toLocaleString('en-US');
+
+      // All photos on his string fall down, and the forest stays where it was.
+      const early = passTime(page, 0.25);
+      const hung = page.game.scene.pegs.filter(({ picture }) => picture).length;
+      same([file.name, photosIn(early.orders, 44).length], [file.name, hung]);
+      same([file.name, treesIn(early.orders)], [file.name, treesIn(pictureOfTheLine(page))]);
+      const { orders, words } = passTime(page, 2.75);
+      const short = { READ: unread - points, UNREAD: unreadable - points }[word];
+      const tag = short ? [`${short.toLocaleString('en-US')} pts short`] : [];
+      same([file.name, ...words], [file.name, ...tag, inTotal, ...lines]);
+      checkName(file.name, orders, word);
+      same([file.name, told.textContent, told.ariaLive, told.checkVisibility()], [
+        file.name, `${word}. ${inTotal} points. ${lines.join(' ')}`, 'polite', true,
+      ]);
+      same([file.name, told.offsetWidth, page.getComputedStyle(told).clipPath], [file.name, 1, 'inset(50%)']);
+
+      // The tag lies on letters that you haven't earned.
+      const onTheTag = placesOfWords(page, orders).find(({ text }) => text === tag[0]);
+      const [from, to] = word === 'READ' ? [232, 517] : [885, 1290];
+      if (onTheTag && (onTheTag.left - 20 < from - 1 || onTheTag.right + 20 > to)) {
+        throw new Error(`${file.name}: the tag goes from ${onTheTag.left} to ${onTheTag.right}`);
+      }
+      const strange = [...words, ...wordsOfThePage(page)].find(text => /undefined|NaN|null|\bof 0\b/.test(text));
+      if (strange) throw new Error(`${file.name}: ${strange}`);
+
+      // Each picture is what he has got, in the order in which he took them.
+      const photos = photosIn(orders, 10);
+      const shots = run.shots.filter(shot => !shot.test && shot.fired);
+      same([file.name, photos.length, shots.length], [file.name, taken, taken]);
+      const isSharp = ({ copied }) => JSON.stringify(allIn(copied).map(({ values }) => values)).includes(lightFace);
+      same([file.name, ...photos.map(isSharp)], [file.name, ...shots.map(({ hit }) => hit)]);
+      same([file.name, photos.filter(isSharp).length], [file.name, sharp]);
+      let reads = 0;
+      photos.forEach(({ width, middle, height, copied, name }, i) => {
+        const place = [file.name, 'picture', i, ...[width, middle, height].map(unit => unit.toFixed(1))].join(' ');
+        const [halfWidth, halfHeight] = [width / 2, width * 0.67];
+        const inside = middle - halfWidth >= 220 && middle + halfWidth <= 1380;
+        const between = height - halfHeight >= 466 && height + halfHeight <= 648 - 0.72 * 42;
+        same([place, width >= 44, inside, between], [place, true, true, true]);
+
+        // His faces take turns, and a blurry one is smeared the more, the more it paid.
+        const { hit, points: paid, guess, dir, end, aim } = shots[i];
+        const copies = copied.filter(order => order.name === 'drawImage').length;
+        const smear = Math.min(1 + Math.max(Math.floor((paid - 100) / 45), 0), 4);
+        same([place, copies], [place, hit ? 0 : 9 + 2 * smear]);
+        const face = ['caught', 'shut', 'caught', 'blinks', 'caught', 'grins'][hit ? reads++ % 6 : 0];
+        const pose = `${guess === 'stop' ? 'stands' : 'runs'} ${guess === 'back' ? -dir : dir} ${face}`;
+        const shows = `${night} ${hit ? pose : `blur ${smear} ${end < aim ? -1 : 1}`}`;
+        if (!faces.has(shows)) faces.set(shows, name);
+        same([place, shows, faces.get(shows)], [place, shows, name]);
+      });
+
+      // All of it lies on the card, and nothing over something else.
+      checkPlacesOnTheCard(file.name, orders, photos, page);
+    }
+    same(new Set(faces.values()).size, faces.size);
+    same(page.game.errors, 0);
+    page.frameElement.remove();
+  },
+
+  async 'The points run up, and each part of the name is taped on with a sound'() {
+    const { numbers: { unread, unreadable }, recorded } = await rulesAndRuns();
+    const { play } = await sounds();
+    const page = await openPage();
+    for (const number of [26, 37, 39, 23]) {
+      const file = recorded[number];
+      startAsRecorded(page);
+      playToTheCard(page, file);
+      const { card: { word, points } } = page.game;
+
+      // When the points that run up are at so many.
+      const at = reached => 0.5 + 0.8 * (1 - Math.cbrt(1 - reached / points));
+      const times = {
+        ...Object.fromEntries([...'READ'].map((_, i) => [i + 2, 0.28 + 0.05 * i])),
+        ...word !== 'READ' && Object.fromEntries([...'UN'].map((_, i) => [i, at(unread) + 0.05 * i])),
+        ...word === 'UNREADABLE' && Object.fromEntries([...'ABLE'].map((_, i) => [i + 6, at(unreadable) + 0.05 * i])),
+      };
+      const heard = [
+        ...Object.values(times).map(time => [time, 'strip']),
+        ...Array.from({ length: 14 }, (_, k) => [at(points * k / 14), 'tick', k / 14]),
+        [times[2], 'rung', 0],
+        ...word === 'READ' ? [] : [[times[0], 'rung', 1]],
+        ...word === 'UNREADABLE' ? [[times[9] + 0.1, 'win']] : [],
+      ];
+
+      // A little off the round times, or the last digit would decide on which picture something comes.
+      passTime(page, 0.003);
+      for (let picture = 1; picture < 150; picture++) {
+        const seconds = 0.003 + picture / 60;
+        const place = `${file.name}, ${seconds.toFixed(3)} s`;
+        const { orders, words, notes } = passTime(page, 1 / 60);
+        const due = heard.filter(([time]) => time > seconds - 1 / 60 && time <= seconds);
+        sameSounds(place, notes, due.flatMap(([, ...sound]) => play(...sound)));
+        const on = Object.keys(times).filter(i => times[i] < seconds);
+
+        // While a letter is slapped on it is larger, and reaches over to the ones beside it.
+        if (on.every(i => seconds - times[i] > 0.08)) checkName(place, orders, word, on);
+        const part = Math.min(Math.max((seconds - 0.5) / 0.8, 0), 1);
+        const counted = Math.round(points * (1 - (1 - part) ** 3)).toLocaleString('en-US');
+        same([place, words.find(text => /^[\d,]+$/.test(text))], [place, counted]);
+
+        // Leaves, paper or lines of code, as when you get away in a run.
+        const sizes = ['-15,-15,30,30', '-11,-15,22,30', '-22,-6.5,44,13'];
+        const fly = orders.filter(({ values }) => sizes.includes(`${values.slice(0, 4)}`));
+        const since = word === 'UNREADABLE' ? seconds - times[9] - 0.12 : -1;
+        if (Math.abs(since) > 0.02) same([place, fly.length], [place, since > 0 && since < 1.3 ? 34 : 0]);
+        const short = words.some(text => text.endsWith('pts short'));
+        if (word !== 'UNREADABLE' && Math.abs(seconds - 1.4) > 0.05) same([place, short], [place, seconds > 1.4]);
+      }
+    }
+    page.frameElement.remove();
+  },
+
+  async 'On the card left goes on, right shows the replay, and not before 1.4 seconds'() {
+    const { recorded } = await rulesAndRuns();
+    const page = await openPage();
+    const { document: { body }, game } = page;
+    const [again, crowd, told] = ['#again', '#crowd', '#told'].map(name => page.document.querySelector(name));
+    const buttons = [again, crowd];
+    const shown = () => buttons.map(button => button.checkVisibility({ opacityProperty: true }));
+    same(shown(), [false, false]);
+    const nights = ['cloud9', 'jetbrains', 'home'];
+    const places = ['the stands', 'the code', 'the woods'];
+    const goOn = [
+      () => press(page, 'ArrowLeft'), () => press(page, 'KeyA'), () => press(page, 'Space'),
+      () => press(page, 'Enter'), () => again.click(),
+    ];
+    const toTheReplay = [() => press(page, 'ArrowRight'), () => press(page, 'KeyD'), () => crowd.click()];
+    const letGo = () => ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].forEach(code => press(page, code, false));
+    for (const [i, answer] of goOn.entries()) {
+      if (game.screen === 'show') startRun(page);
+      same([i, game.screen, game.card, shown(), told.textContent], [i, 'count', null, [false, false], '']);
+      playToTheCard(page, recorded[12]);
+
+      // You may still be running.
+      for (const seconds of [0.1, 1, 0.19, 0.1]) {
+        // He is still pulling the card open.
+        same([i, shown()], [i, [false, false]]);
+        passTime(page, seconds);
+        for (const tries of [...goOn, ...toTheReplay]) tries();
+        letGo();
+        same([i, game.screen], [i, 'card']);
+      }
+
+      // 1.39 s are over.
+      passTime(page, 0.03);
+      if (i === 4) {
+        answer();
+        same([i, game.screen], [i, 'count']);
+        break;
+      }
+      passTime(page, 0.22);
+      same([i, shown(), game.night], [i, [true, true], nights[i % 3]]);
+      same([again.textContent.trim(), crowd.textContent.trim()], [
+        `On to ${places[(i + 1) % 3]}`, 'See what the crowd saw',
+      ]);
+
+      // A key that is still down doesn't count, and with the focus on a button the browser presses that one.
+      press(page, 'ArrowLeft', true, { repeat: true });
+      press(page, 'ArrowRight', true, { repeat: true });
+      for (const button of buttons) {
+        button.focus();
+        for (const code of ['Space', 'Enter']) same([code, press(page, code).defaultPrevented], [code, false]);
+      }
+      same([i, game.screen], [i, 'card']);
+      page.document.activeElement.blur();
+      const { run } = game;
+      if (i < 3) {
+        checkWayBack(page, toTheReplay[i], buttons);
+        same([i, game.run === run], [i, true]);
+      }
+      answer();
+      letGo();
+      const { time, points, shots } = game.run;
+      same([i, game.screen, time, points, shots.length], [i, 'count', -2.4, 0, 0]);
+      same([i, page.document.activeElement === body, game.slow, game.calm], [i, true, false, false]);
+    }
+    same([game.errors, await runsKept(page) <= 3], [0, true]);
+    page.frameElement.remove();
+
+    // With one night there is no other one to go to.
+    const stays = await openPage('index.html?night=home');
+    startRun(stays);
+    playToTheCard(stays, recorded[39]);
+    passTime(stays, 1.42);
+
+    // The last note of the card is due at 1.55 s. Whoever looks at the replay before doesn't hear it afterwards.
+    press(stays, 'ArrowRight');
+    passTime(stays, 0.4);
+    press(stays, 'KeyQ');
+    const { notes } = passTime(stays, 0.05);
+    same([stays.game.screen, notes], ['card', []]);
+    same(stays.document.querySelector('#again').textContent.trim(), 'Back to the woods');
+    stays.frameElement.remove();
+  },
+
+  async 'The replay shows the run once more from the side of the line'() {
+    const { rules, numbers: { wait, length, tests, pause }, recorded } = await rulesAndRuns();
+    const { play } = await sounds();
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    const cases = [
+      { file: recorded[37], back: 'Any key: back' },
+      { file: recorded[12], back: 'Tap: back', slower: 1 / 0.7 },
+      { file: recorded[34], back: 'Any key: back', calm: true },
+    ];
+    for (const { file, back, slower = 1, calm = false } of cases) {
+      if (slower > 1) player.document.querySelector('#slow').click();
+      if (calm) player.document.querySelector('#calm').click();
+      startAsRecorded(player);
+      playToTheCard(player, file);
+      passTogether([player, line], 2);
+      const { run } = player.game;
+      const wanted = run.shots.filter(shot => shot.sure).map(shot => shot.time);
+      const kept = await runsKept(player);
+      const pointerType = back.startsWith('Tap') ? 'touch' : 'mouse';
+      player.document.body.dispatchEvent(new player.PointerEvent('pointerdown', { pointerType, bubbles: true }));
+      press(player, 'ArrowRight');
+      press(player, 'ArrowRight', false);
+      same([file.name, player.game.screen, player.game.run === run], [file.name, 'replay', true]);
+      const { scene } = player.game;
+      const again = scene.run;
+      if (Math.abs(again.time - wanted[0] + 0.4) > 0.02) throw new Error(`${file.name}: it begins at ${again.time}`);
+      const normal = time => wanted.some(warned => time > warned - 0.3 && time < warned + wait + 0.4);
+
+      const guessed = new Set();
+      const warned = new Set();
+      let seconds = 0;
+      let last;
+      for (let pictures = 0; player.game.screen === 'replay' && seconds < 120; seconds += 1 / 30) {
+        const before = { clock: scene.clock, time: again.time, pause: again.pause, open: again.shot };
+        const landed = again.shots.length;
+        const turn = scene.turns.at(-1);
+        const picture = passTime(player, 1 / 30);
+        const place = `${file.name}, replay, ${again.time.toFixed(2)} s`;
+
+        // For the line the same time passes, in larger steps.
+        if (++pictures % 15 === 0) {
+          const { words } = passTime(line, 0.5);
+          same([place, line.game.screen, words.includes("Who's next?")], [place, 'card', true]);
+        }
+        if (player.game.screen !== 'replay') break;
+        last = picture;
+        const { orders, words, notes } = picture;
+        const missing = [back, 'What the', 'crowd saw'].filter(text => !words.includes(text));
+        same([place, ...missing], [place]);
+        const isNormal = normal(before.time) || before.pause > 0;
+        const staysNormal = isNormal && (normal(again.time) || again.pause > 0);
+        const steps = Math.round((scene.clock - before.clock) * 120);
+        const skips = calm && steps > 5;
+        if (staysNormal && !skips && Math.abs(steps - 4 / slower) > 1) {
+          throw new Error(`${place}: ${steps} steps in a picture`);
+        }
+        const staysFast = !isNormal && !normal(again.time) && !(again.pause > 0);
+
+        // What lies between is fast, and nothing of it is heard.
+        if (staysFast && !calm && !again.over && Math.abs(steps - 32 / slower) > 2) {
+          throw new Error(`${place}: ${steps} steps in a fast picture`);
+        }
+        if (staysFast && calm) throw new Error(`${place}: this part has to be skipped`);
+
+        // That happens in one picture, and it can begin and end in the middle of it.
+        if (skips) continue;
+        const ring = orders.some(({ name, values: [, y] }) => name === 'ellipse' && y === 746);
+        // No ring and no windows with their wide white frames either, and no words about a shot.
+        if (staysFast) same([place, notes.length], [place, 0]);
+        if (!normal(again.time) && !(again.pause > 0)) {
+          const frames = orders.some(({ name, values: [value] }) => name === 'lineWidth' && value === 34);
+          const about = words.filter(word => /^(\+|He (bet|almost|wasn't))/.test(word));
+          same([place, ring, frames, ...about], [place, false, false]);
+        }
+        if (!staysNormal) continue;
+
+        // A shot without a picture belongs to the fast part, and nothing of it is left over.
+        if (words.some(word => /^He (almost|wasn't)/.test(word))) throw new Error(`${place}: words without a shot`);
+        const { shot } = again;
+        same([place, ring], [place, Boolean(shot)]);
+        const heard = [];
+        if (shot && !before.open) {
+          warned.add(shot.time);
+          heard.push(...warningSounds(again, { wait, length, tests }, slower));
+        }
+        if (again.shots.length > landed) {
+          heard.push(...soundsOf(again.shots.at(-1), scene.landed.pause / pause * slower));
+        }
+        if (scene.turns.at(-1) !== turn) heard.push([scene.running ? 'scuff' : 'rustle']);
+        sameSounds(place, notes, heard.flatMap(sound => play(...sound)));
+
+        // The guess stands there before the shot, and the picture is what the line has seen.
+        const calls = /^(RUNS|RUNS ON|STAYS|STOPS|TURNS BACK)$/;
+        if (shot?.sure && again.time - shot.time > 0.3) {
+          const onPhotos = orders.flatMap(({ copied }) => copied ? allWords(copied) : []);
+          same([place, onPhotos.some(word => calls.test(word))], [place, true]);
+          guessed.add(shot.time);
+        }
+      }
+      const inTenths = times => [...times].map(time => time.toFixed(1)).sort();
+      same([file.name, inTenths(guessed)], [file.name, inTenths(wanted)]);
+      same([file.name, wanted.every(time => inTenths(warned).includes(time.toFixed(1)))], [file.name, true]);
+
+      // It ends with the points of the run, and then the card is there as if nothing had been.
+      same([file.name, again.over, again.points, again.shots.length], [
+        file.name, true, run.points, run.shots.length,
+      ]);
+      same([file.name, last.words.includes(run.points.toLocaleString('en-US'))], [file.name, true]);
+      same([file.name, player.game.screen, player.game.scene === scene], [file.name, 'card', false]);
+      await isDropped(player, again);
+      same(await runsKept(player), kept);
+      const expected = lengthOfTheReplay(rules, file, wanted[0] - 0.4, normal, calm) * slower;
+      if (Math.abs(seconds - expected) > 0.3) throw new Error(`${file.name}: ${seconds} s instead of ${expected} s`);
+      const card = passTime(player, 0.05);
+      const rest = passTime(player, 3);
+      same([file.name, ...card.words], [file.name, ...rest.words]);
+
+      // Whoever has only watched gets as long to read as anybody else.
+      passTogether([player, line], 20);
+      same([file.name, player.game.screen, line.game.screen], [file.name, 'card', 'card']);
+      passTogether([player, line], 5.1);
+      same([file.name, player.game.screen, line.game.screen], [file.name, 'show', 'show']);
+    }
+    same([player.game.errors, line.game.errors], [0, 0]);
+    player.frameElement.remove();
+    line.frameElement.remove();
+  },
+
+  async 'In a wider font no word leaves the card, its button or its place on a photo'() {
+    const { recorded } = await rulesAndRuns();
+    const page = await openPage();
+    const [again, crowd] = ['#again', '#crowd'].map(name => page.document.querySelector(name));
+    for (const font of ['', widerFont]) {
+      const seen = new Set();
+      page.widerFont = Boolean(font);
+      for (const button of [again, crowd]) button.style.fontFamily = font;
+      for (const file of [recorded[11], recorded[25], recorded[35], recorded[37]]) {
+        startAsRecorded(page);
+        const beside = new Set();
+        const ofRead = /^(You (ran|stayed|stopped|turned)|There you are|Too late)/;
+        playToTheCard(page, file, ({ orders, words }) => {
+          const text = words.find(word => ofRead.test(word));
+          if (!text || beside.has(text)) return;
+          beside.add(text);
+
+          // So much room is there beside the letters READ.
+          const { width } = placesOfWords(page, orders).find(place => place.text === text);
+          if (width > 227) throw new Error(`${text} is ${width} wide`);
+        });
+        beside.forEach(text => seen.add(text));
+        const { orders } = passTime(page, 3);
+        checkPlacesOnTheCard(`${file.name} ${font}`, orders, photosIn(orders, 10), page);
+        for (const button of [again, crowd]) {
+          const edge = button.getBoundingClientRect();
+
+          // Below sentence 3 and on the card, in units of the stage.
+          const place = [edge.left, edge.top, edge.right, edge.bottom].map(pixels => Math.round(pixels * 1.25));
+          same([file.name, ...place], [file.name, ...button === again ? [264, 716, 731, 812] : [750, 716, 1336, 812]]);
+          const { left, right, top, bottom } = button.firstElementChild.getBoundingClientRect();
+          const fits = [left >= edge.left + 6, right <= edge.right - 6, top >= edge.top, bottom <= edge.bottom];
+          same([file.name, font, button.textContent, ...fits].slice(3), Array(4).fill(true));
+
+          // Smaller only where it has to be.
+          const size = parseFloat(page.getComputedStyle(button).fontSize) / 12.8;
+          if (!font || size > 2.5) same([button.textContent, size.toFixed(2)], [button.textContent, '2.50']);
+        }
+      }
+
+      // The widest one.
+      same([font, seen.has('There you are.')], [font, true]);
+    }
     page.frameElement.remove();
   },
 
@@ -923,6 +1326,25 @@ const checks = {
     passTime(page, 89.9);
     same(page.game.screen, 'card');
     passTime(page, 0.2);
+    same([page.game.screen, page.game.card], ['show', null]);
+
+    // Somebody is still there who moves the mouse, touches the picture, or presses a key that does nothing.
+    startRun(page);
+    while (page.game.screen !== 'card') passTime(page, 0.05);
+    release(page);
+    const signsOfLife = [
+      () => page.document.body.dispatchEvent(new page.PointerEvent('pointermove', { bubbles: true })),
+      () => page.document.body.dispatchEvent(new page.PointerEvent('pointerdown', { bubbles: true })),
+      () => press(page, 'KeyQ'),
+    ];
+    for (const showsUp of signsOfLife) {
+      passTime(page, 20);
+      showsUp();
+      same(page.game.screen, 'card');
+    }
+    passTime(page, 24.9);
+    same(page.game.screen, 'card');
+    passTime(page, 0.2);
     same(page.game.screen, 'show');
     page.frameElement.remove();
   },
@@ -1045,8 +1467,26 @@ const checks = {
       seen.add(await checkWordsOfTheLine(place, picture, line.game, numbers));
     }
     same([...seen].sort(), ['He learns', 'count', 'right', 'tests']);
+
+    // The same card, and a question where the player has the two buttons.
+    const cards = passTogether([player, line], 1.3).map(picture => picture.words);
+    same(cards[1], cards[0]);
+    const [ofThePlayer, ofTheLine] = passTogether([player, line], 2);
+    same(ofTheLine.words, [...ofThePlayer.words, "Who's next?"]);
+    same(line.game.card, player.game.card);
+    checkPlacesOnTheCard('the card of the line', ofTheLine.orders, photosIn(ofTheLine.orders, 10), line);
+    const [inThePage] = ['#again', '#crowd'].filter(name => line.document.querySelector(name).checkVisibility());
+    same([inThePage, photosIn(ofTheLine.orders, 10).length], [undefined, line.game.card.taken]);
     same([line.sound, line.game.errors, player.game.errors], [undefined, 0, 0]);
     await isDropped(line, line.game.run);
+
+    // The keys of its window answer too, all of them.
+    for (const [code, screen] of [['KeyD', 'replay'], ['KeyQ', 'card'], ['Space', 'count']]) {
+      press(line, code);
+      press(line, code, false);
+      same([code, player.game.screen], [code, screen]);
+      passTogether([player, line], 0.4);
+    }
 
     // Whoever gets everything in the right order has nothing to ask for again.
     same(line.sent.filter(({ hello }) => hello).length, 1);
@@ -1507,6 +1947,9 @@ function standIns(page) {
   standInSound(page);
 }
 
+/** Where a computer has neither of the two fonts that the page asks for, its words are about this wide. */
+const widerFont = 'Verdana, "DejaVu Sans", sans-serif';
+
 /** Places and the width of words are the real ones. */
 function standInCanvas(page) {
   page.drawn = [];
@@ -1534,6 +1977,9 @@ function standInCanvas(page) {
     // A real canvas says nothing about this and just leaves the piece out.
     if (values.includes(NaN) || values.includes(undefined)) throw new Error(`${name} was given ${values.join(', ')}`);
     const { canvas } = context;
+
+    // Nobody reads these pictures, so they needn't take their time. What is on a copy is asked for later.
+    if (page.unread && canvas.isConnected) return;
     const at = paints.test(name) ? getTransform.call(context) : null;
     const order = { canvas, name, values: values.map(inWord), at };
     if (name === 'drawImage') order.copied = contents.get(values[0]);
@@ -1548,7 +1994,7 @@ function standInCanvas(page) {
         get,
         set(given) {
           write(this, name, [given]);
-          set.call(this, given);
+          set.call(this, name === 'font' && page.widerFont ? given.replace(/"Avenir Next".*/, widerFont) : given);
         },
       });
     } else if (typeof value === 'function' && name !== 'constructor') {
@@ -1809,10 +2255,10 @@ function release(page) {
   if (page.held) press(page, page.held, false);
 }
 
-/** Starts a run with the right arrow key, and keeps it down. */
+/** Starts a run with an arrow key, and keeps it down. On the card the right one shows the replay. */
 function startRun(page) {
   release(page);
-  press(page, codes[1]);
+  press(page, codes[page.game.screen === 'card' ? -1 : 1]);
   if (!page.game.run) throw new Error(`No run after a key on ${page.game.screen}`);
   page.startsAt = page.game.run.x;
 }
@@ -1914,6 +2360,12 @@ async function partOfTheShow({ orders }) {
 /** Where the trees and all photos are, and what is on them. */
 function copiesIn({ orders }) {
   return inWords(orders.filter(({ name }) => name === 'drawImage'));
+}
+
+/** How far the trees have moved. */
+function treesIn(orders) {
+  const wide = orders.filter(({ name, values: [, , , w] }) => name === 'drawImage' && w === 1600);
+  return wide.map(({ values: [, x] }) => x);
 }
 
 /** You on the title: where you are, which way you look, and where your two feet are on the stage. */
@@ -2064,6 +2516,186 @@ function holdAsRecorded(page, file) {
   if (code === (page.held ?? null)) return;
   release(page);
   if (code) press(page, code);
+}
+
+/** Starts a run without moving, from the show or from the card. */
+function startAsRecorded(page) {
+  startRun(page);
+  release(page);
+}
+
+/**
+ * Plays a run that has just begun up to its card, with every key of a recorded one at its very step. `look` gets each
+ * picture on the way.
+ */
+function playToTheCard(page, file, look) {
+  const { scene } = page.game;
+  page.unread = !look;
+
+  // Half a step more than needed, so that rounding never costs a whole one.
+  passTime(page, 1 / 240);
+  for (let pictures = 0; page.game.screen !== 'card'; pictures++) {
+    if (pictures === 4000) throw new Error(`${file.name} doesn't end`);
+    const played = Math.round((scene.clock - 2.4) * 120);
+    const key = played < 0 ? 0 : keyAt(file, played + 1);
+    const change = file.keys.find(([step]) => step > played + 1)?.[0] ?? Infinity;
+    release(page);
+
+    // Somebody who stands still for a whole run would not be there any more.
+    press(page, codes[key || 1]);
+    if (!key) release(page);
+    const picture = passTime(page, Math.min(6, played < 0 ? -played : change - played - 1) / 120);
+    look?.(picture);
+  }
+  release(page);
+  page.unread = false;
+}
+
+/** What the rules say about a recorded run, asked in this window and not in the page's. */
+function cardOf({ newRun, step, card, drop }, file) {
+  const run = newRun(0);
+  for (let number = 1; !run.over; number++) step(run, keyAt(file, number));
+  const said = card(run);
+  drop(run);
+  return said;
+}
+
+/** The name lies there in pale letters, and those you have earned in ink on top of them. */
+function checkName(place, orders, word, on = { READ: '2345', UNREAD: '012345', UNREADABLE: '0123456789' }[word]) {
+  const inkOfTheTape = '#17131A';
+  const strips = { '#E4E3E6': Array(10).fill(0), [inkOfTheTape]: Array(10).fill(0) };
+  let corners = 0;
+  let colour;
+  for (const { canvas, name, values, at } of orders) {
+    if (name === 'beginPath') corners = 0;
+    if (name === 'moveTo' || name === 'lineTo') corners++;
+    if (name === 'fillStyle') [colour] = values;
+
+    // A strip of tape has torn ends, and nothing else on the card has thirteen corners.
+    if (name !== 'fill' || corners !== 13 || !(at.a || at.b)) continue;
+    const letter = Math.floor((at.e * 1600 / canvas.width - 317 + 15) / (5.75 * 104 / 6));
+    if (strips[colour]) strips[colour][letter]++;
+    const height = at.f * 1600 / canvas.width;
+    if (height < 260 || height > 384) throw new Error(`${place}: a strip of the name at ${height}`);
+  }
+  const perLetter = [3, 3, 5, 4, 3, 6, 3, 10, 2, 4];
+  const earned = perLetter.map((count, i) => [...on].map(Number).includes(i) ? count : 0);
+  same([place, strips['#E4E3E6'], strips[inkOfTheTape]], [place, perLetter, earned]);
+}
+
+/** Each word of a picture with the room that it takes. `width` is without the size in which it's being slapped on. */
+function placesOfWords(page, orders) {
+  const pen = document.createElement('canvas').getContext('2d');
+  const before = [];
+  let now = {};
+  const places = [];
+  for (const { canvas, name, values, at } of orders) {
+    if (name === 'save') before.push({ ...now });
+    if (name === 'restore') now = before.pop() ?? {};
+    if (name === 'font' || name === 'textAlign') now[name] = values[0];
+    if (name !== 'fillText') continue;
+    const [text, x, y] = values;
+    pen.font = page.widerFont ? now.font.replace(/"Avenir Next".*/, widerFont) : now.font;
+    const { width } = pen.measureText(text);
+    const unit = canvas.width / 1600;
+    const size = parseFloat(now.font.split(' ')[1]) * at.d / unit;
+    const left = (at.a * (x - width * { left: 0, center: 0.5, right: 1 }[now.textAlign]) + at.c * y + at.e) / unit;
+    const line = (at.b * x + at.d * y + at.f) / unit;
+    const right = left + width * at.a / unit;
+
+    // Digits end on the line. Only a comma goes a little below it, and it may touch a photo.
+    const below = /^[\d,]+$/.test(text) ? 0 : 0.2 * size;
+    places.push({ text, width, left, right, top: line - 0.72 * size, bottom: line + below });
+  }
+  return places;
+}
+
+/** The card goes from 220 to 1380 and from 232 to 848. Nothing leaves it, and nothing lies over something else. */
+function checkPlacesOnTheCard(place, orders, photos, page) {
+  const places = [
+    ...placesOfWords(page, orders),
+    ...photos.map(({ middle, height, width }, i) => ({
+      text: `picture ${i}`,
+      left: middle - width / 2,
+      right: middle + width / 2,
+      top: height - 0.67 * width,
+      bottom: height + 0.67 * width,
+    })),
+  ];
+  for (const [i, { text, left, right, top, bottom }] of places.entries()) {
+    const inside = left >= 232 && right <= 1368 && top >= 244 && bottom <= 836;
+    if (!inside) throw new Error(`${place}: "${text}" from ${left} to ${right}, ${top} to ${bottom}`);
+    const under = places.slice(i + 1).find(other => {
+      return other.left < right && other.right > left && other.top < bottom && other.bottom > top;
+    });
+    if (under) throw new Error(`${place}: "${text}" and "${under.text}" lie over each other`);
+  }
+}
+
+/** Opens the replay from the card, leaves it again in every way there is, and looks whether the card is as it was. */
+function checkWayBack(page, open, buttons) {
+  const { game, document: { body, activeElement } } = page;
+  same(activeElement, body);
+  const { words } = passTime(page, 0.5);
+  const back = [
+    ...['ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'KeyQ', 'Escape'].map(code => () => press(page, code)),
+    () => page.document.querySelector('canvas').click(),
+  ];
+  for (const [i, goBack] of back.entries()) {
+    // Whoever has come with the keyboard may have the focus on one of the buttons. A click gives it to its button too,
+    // but with the mouse nobody sees it there, and then the space bar would open the replay again.
+    const focused = [null, ...buttons][i % 3];
+    focused?.focus();
+    if (focused || i % 2) open();
+    else {
+      buttons[1].focus();
+      buttons[1].dispatchEvent(new page.MouseEvent('click', { detail: 1, bubbles: true }));
+    }
+    for (const code of ['ArrowRight', 'KeyD']) press(page, code, false);
+    same([i, game.screen, page.document.activeElement === body], [i, 'replay', true]);
+
+    // Whoever presses twice would miss it.
+    passTime(page, 0.28);
+    press(page, 'KeyQ');
+    passTime(page, 0.04);
+    const others = ['ShiftLeft', 'ControlLeft', 'AltLeft', 'MetaLeft', 'Tab', 'F2', 'F11', 'AudioVolumeUp'];
+    for (const code of others) press(page, code);
+    press(page, 'ArrowRight', true, { repeat: true });
+    same([i, game.screen, ...buttons.map(button => button.checkVisibility())], [i, 'replay', false, false]);
+
+    // The button that gets the focus must not get the key too.
+    const event = goBack();
+    for (const code of ['ArrowLeft', 'ArrowRight']) press(page, code, false);
+    same([i, event?.defaultPrevented ?? true, game.screen], [i, true, 'card']);
+    same([i, page.document.activeElement === (focused ?? body)], [i, true]);
+    page.document.activeElement.blur();
+
+    // And whoever presses twice here would go on without having seen the card.
+    for (const code of ['ArrowLeft', 'ArrowRight']) {
+      press(page, code);
+      press(page, code, false);
+    }
+    buttons[0].click();
+    const picture = passTime(page, 1 / 60);
+    same([i, game.screen, ...picture.words, picture.notes.length], [i, 'card', ...words, 0]);
+    same([i, photosIn(picture.orders, 10).length], [i, game.card.taken]);
+    const shown = buttons.map(button => page.getComputedStyle(button).opacity + button.checkVisibility());
+    same([i, ...shown], [i, '1true', '1true']);
+    passTime(page, 0.35);
+  }
+}
+
+/** How long the replay takes at full speed: his pictures in normal time, and the rest eight times as fast. */
+function lengthOfTheReplay({ newRun, step, drop }, file, from, normal, calm) {
+  const run = newRun(0);
+  let seconds = 0;
+  for (let number = 1; !run.over; number++) {
+    const slow = normal(run.time) || run.pause > 0;
+    if (run.time >= from) seconds += (slow ? 1 : calm ? 0 : 1 / 8) / 120;
+    step(run, keyAt(file, number));
+  }
+  drop(run);
+  return seconds;
 }
 
 /** WebKit on Windows can't make any. There the game stays silent, and no note may be expected. */
@@ -2235,17 +2867,22 @@ function inWords(orders) {
   return JSON.stringify(orders.map(({ name, values }) => [name, ...values]));
 }
 
-/** The photos that are larger than those on the line, in units of the stage. A photo is 1.34 times as high as wide. */
-function photosIn(orders) {
+/**
+ * The photos that are wider than those on the line, in units of the stage. A photo is 1.34 times as high as wide. On
+ * the card they are smaller.
+ */
+function photosIn(orders, wider = 100) {
   return orders
     .filter(({ name, values: [, , , w, h] }) => name === 'drawImage' && Math.abs(h / w - 1.34) < 0.01)
-    .map(({ canvas, values: [, x, y, w, h], at, copied }) => ({
+    .map(({ canvas, values: [name, x, y, w, h], at, copied }) => ({
       width: w * Math.hypot(at.a, at.b) * 1600 / canvas.width,
       middle: (at.a * (x + w / 2) + at.c * (y + h / 2) + at.e) * 1600 / canvas.width,
+      height: (at.b * (x + w / 2) + at.d * (y + h / 2) + at.f) * 1600 / canvas.width,
       turned: at.b !== 0,
       copied,
+      name,
     }))
-    .filter(({ width }) => width > 100);
+    .filter(({ width }) => width > wider);
 }
 
 function inTenths({ width, middle }) {
