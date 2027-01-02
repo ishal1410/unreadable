@@ -31,7 +31,7 @@ jobs:
           python3 -m http.server 8420 --bind 127.0.0.1 -d "$RUNNER_TEMP/site" &
           curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8420/
           google-chrome --headless=new --user-data-dir="$RUNNER_TEMP/chrome" --remote-debugging-port=9222 \
-            'http://127.0.0.1:8420/unreadable/?check' &
+            --enable-logging=stderr 'http://127.0.0.1:8420/unreadable/?check' 2> "$RUNNER_TEMP/chrome.txt" &
           # The page writes the sum of its checks into its title. Chrome gives away the titles of its tabs on that port.
           for second in {1..900}; do
             title=$(curl -s http://127.0.0.1:9222/json/list | jq -r '.[] | select(.type == "page").title')
@@ -39,6 +39,8 @@ jobs:
             sleep 1
           done
           echo "The page says: ${title:-nothing, even after 15 minutes}"
+          # What didn't fit, for each red check. The page writes it into the browser's console.
+          grep -o 'FAILED: .*' "$RUNNER_TEMP/chrome.txt" || true
           # A check that couldn't look is not green: "OK 1 of 4, 3 not checked".
           [[ $title =~ ^OK\ ([0-9]+)\ of\ ([0-9]+)$ && ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]]
 

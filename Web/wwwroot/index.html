@@ -87,11 +87,18 @@
       top: min(92.8%, 100% - 25px);
     }
     /* Here the name of the game stands in the corner, and the two keys where the build is. */
-    [data-part="piece"] :is(#slow, #calm) {
+    [data-part="piece"] #switches {
+      position: absolute;
+      left: 4.4%;
       top: 85.4%;
+      display: flex;
+      gap: 0.39cqw;
     }
-    [data-part="piece"] #calm {
-      left: 15.6%;
+    [data-part="piece"] :is(#slow, #calm) {
+      position: relative;
+      left: 0;
+      top: 0;
+      white-space: nowrap;
     }
     [data-side="line"] button,
     body:not([data-screen="show"]) button,
@@ -108,8 +115,10 @@
     <footer>
       <p id="offline"></p>
     </footer>
-    <button id="slow" type="button" aria-pressed="false">Slower</button>
-    <button id="calm" type="button" aria-pressed="false">Less motion</button>
+    <div id="switches">
+      <button id="slow" type="button" aria-pressed="false">Slower</button>
+      <button id="calm" type="button" aria-pressed="false">Less motion</button>
+    </div>
   </main>
   <script type="module">
     const params = new URLSearchParams(location.search);

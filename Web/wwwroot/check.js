@@ -554,23 +554,28 @@ const checks = {
     };
     for (const part of ['title', 'joke', 'piece']) {
       await until(part);
-      const places = [slow, calm].map(button => {
-        const { left, top, right, bottom, height } = button.getBoundingClientRect();
-        const place = `${part}, ${button.textContent}`;
-        const inside = left >= 0 && top >= 0 && right <= page.innerWidth && bottom <= page.innerHeight;
-        same([place, button.checkVisibility(), inside, height >= 24], [place, true, true, true]);
 
-        // Nothing else lies over it.
-        const middle = page.document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        same([place, middle === button], [place, true]);
-        return { left, top, right, bottom };
-      });
+      // Not every computer has the font that the page asks for first, and the others are wider.
+      for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+        const places = [slow, calm].map(button => {
+          button.style.fontFamily = font;
+          const { left, top, right, bottom, height } = button.getBoundingClientRect();
+          const place = `${part}, ${button.textContent} ${font}`;
+          const inside = left >= 0 && top >= 0 && right <= page.innerWidth && bottom <= page.innerHeight;
+          same([place, button.checkVisibility(), inside, height >= 24], [place, true, true, true]);
 
-      // Less than a pixel of empty edge doesn't matter.
-      const [one, other] = places;
+          // Nothing else lies over it.
+          const middle = page.document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          same([place, middle === button], [place, true]);
+          return () => button.getBoundingClientRect();
+        });
+
+        // Less than a pixel of empty edge doesn't matter.
+        const [one, other] = places.map(place => place());
+        if (one.right > other.left && one.bottom > other.top + 1) throw new Error(`${part}: they overlap ${font}`);
+      }
       const footer = page.document.querySelector('footer');
       same([part, footer.checkVisibility()], [part, part !== 'piece']);
-      if (one.right > other.left && one.bottom > other.top + 1) throw new Error(`${part}: they overlap`);
 
       // With the keyboard: Tab goes to everything that has a place in its order, and the browser presses the button.
       for (const button of [slow, calm]) {
@@ -2308,6 +2313,9 @@ export async function runChecks() {
     } catch (error) {
       failed.push(name);
       line.textContent = `FAILED: ${name}. ${error.message}`;
+
+      // The title has no room for the reason. GitHub's log gets it from here.
+      console.error(line.textContent);
     }
   }
   const all = Object.keys(checks).length;

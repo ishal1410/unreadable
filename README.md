@@ -43,7 +43,7 @@ The page tests itself at `http://localhost:5000/?check`. So far it has thirty-ei
 14. No screen and no text of the page names a company.
 15. A night changes nothing that has to be read in a run, and no sound.
 16. Every run is on the next night, or always on the one that is on.
-17. "Slower" and "Less motion" can be reached on the title and in the piece, with a click or with the keyboard.
+17. "Slower" and "Less motion" can be reached on the title and in the piece, with a click or with the keyboard, and they never overlap, in a wider font either.
 18. If the system asks for less motion, the page follows from its first picture on.
 19. With less motion nothing jumps, grows or turns.
 20. A run goes from the count to the points, and takes 60 seconds at most.
