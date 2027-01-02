@@ -9,6 +9,9 @@
   <script>
     // ?check opens this page in a frame and puts things in the place of the browser's own. Before anything else runs.
     if (frameElement) parent.standIns?.(window);
+
+    // Here already, or the people in line would see "Slower" for a moment.
+    document.documentElement.dataset.side = new URLSearchParams(location.search).has('line') ? 'line' : 'player';
   </script>
   <style>
     :root {
@@ -78,6 +81,7 @@
       outline: 0.4cqw solid #fff;
       outline-offset: 0.3cqw;
     }
+    [data-side="line"] #slow,
     body:not([data-screen="show"]) #slow,
     [data-screen]:not([data-screen="show"]) footer {
       display: none;

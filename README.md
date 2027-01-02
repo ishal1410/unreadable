@@ -2,7 +2,7 @@
 
 A 45-second game for a Cloud9 or JetBrains stand at an event. You are Bigfoot, and a camera on three legs learns how you move. It takes its picture where it expects you to be 0.9 seconds later. Stay blurry.
 
-**It is still being built, but you can already play a run** on [the page](https://ishal1410.github.io/unreadable/), with the arrow keys or with A and D: the count, five test shots, 28 that count, and your points. What is missing is the rest of the card, the second screen for the people in line, and the day's board. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
+**It is still being built, but you can already play a run** on [the page](https://ishal1410.github.io/unreadable/), with the arrow keys or with A and D: the count, five test shots, 28 that count, and your points. [The same page with `?line`](https://ishal1410.github.io/unreadable/?line), in a second window of the same browser, is the screen for the people in line: it shows his guess before each shot. Open only one window of the game itself next to it. After opening or reloading the game, press a key in its own window once, because a browser lets no page play sound before that. What is missing is the rest of the card, the show while nobody plays, and the day's board. Open it once, and after that it works without a network too. The repo also holds the rules of the game in C#, with tests that play forty recorded runs again, and the texts listed below. It is meant for category 3 (event mini game) of the [Cloud9 x JetBrains hackathon 2026](https://cloud9.devpost.com/).
 
 The idea, a prototype with its design, the forty recorded runs and the spec are older than this repo. They were made with Claude Code outside Rider. From that prototype come the numbers and sentences the tests compare with, and the shapes, colours, times and words of everything you see. The code is written new, in agent sessions that run in JetBrains Air inside Rider, and every commit names its session.
 
@@ -25,7 +25,7 @@ Then eighteen players with different habits play forty runs each. A second count
 
 What these texts claim about the rules is tested too, for example that a fixed pattern ends on READ. In [ClaimTests.cs](Tests/ClaimTests.cs) the name of each test is the claim. Numbers marked "prototype" are the exception, because nothing in this repo can show them.
 
-The page tests itself at `http://localhost:5000/?check`. So far it has twenty-one checks. Together they take one and a half to two minutes on the PC it is built on, depending on the browser and on what else the PC does:
+The page tests itself at `http://localhost:5000/?check`. So far it has twenty-seven checks. Together they take two and a half to three minutes on the PC it is built on, depending on the browser and on what else the PC does:
 
 1. C# gives the right eight numbers.
 2. The numbers of a run and its shots fit together, step by step.
@@ -43,15 +43,21 @@ The page tests itself at `http://localhost:5000/?check`. So far it has twenty-on
 14. Only the four keys start a run, and they do nothing else.
 15. An error in one picture or a long wait does no harm to a run.
 16. The sound of a whole run never gets too loud for the speakers.
-17. Every file it needs without a network is there and is the right one.
-18. After one visit the browser has stored these files.
-19. The forty recorded runs come out the same in the browser.
-20. Hundreds of runs don't take more and more memory.
-21. It asks only for its own files.
+17. The first READ of a run comes once more from the line's side, with his photo standing there before you.
+18. The line sees the same run as the player, shot for shot, and never a word that is meant for the player.
+19. The second window joins at any moment: in the count, in a run, in the look back, on the card.
+20. It goes back to the show by itself when the player's window is gone, and follows the next run.
+21. Keys work whichever of the two windows was clicked last.
+22. The second window says once a second how it is doing.
+23. Every file it needs without a network is there and is the right one.
+24. After one visit the browser has stored these files.
+25. The forty recorded runs come out the same in the browser.
+26. Hundreds of runs don't take more and more memory.
+27. It asks only for its own files.
 
-Checks 5 to 16 look at no picture and hear no sound. They read what the page asks its canvas to draw and its sound to play. From 7 on they open the page in a frame and press its keys, with a clock that runs faster than a real one.
+Checks 5 to 22 look at no picture and hear no sound. They read what the page asks its canvas to draw and its sound to play. From 7 on they open the page in a frame and press its keys, with a clock that runs faster than a real one. From 18 on there are two frames, one for each window, and what one says reaches the other at once.
 
-The development server can't do 17, 18 and 21. They need the page as it goes online, and any small web server, for example Python's:
+The development server can't do 23, 24 and 27. They need the page as it goes online, and any small web server, for example Python's:
 
 ```powershell
 dotnet publish Web -c Release "-p:ServiceWorkerAssetsManifestVersion=$(git rev-parse --short=7 HEAD)"

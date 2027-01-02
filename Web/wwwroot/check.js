@@ -186,7 +186,7 @@ const checks = {
 
   async 'The title is there before the rules are'() {
     let letRulesCome;
-    const page = await openFrame(new Promise(done => { letRulesCome = done; }));
+    const page = await openFrame('index.html', new Promise(done => { letRulesCome = done; }));
     const look = await page.use('look.js');
     const { words, orders } = passTime(page, 0.5);
 
@@ -238,7 +238,7 @@ const checks = {
 
     // Without letting go of the key: that counts as being there.
     let pictures = 0;
-    for (; page.game.screen === 'run' && pictures < 4000; pictures++) {
+    for (; page.game.screen !== 'card' && pictures < 4000; pictures++) {
       if (passTime(page, 1 / 60).words.includes('Still there?')) throw new Error('He asks somebody who holds a key');
     }
     same(page.game.screen, 'card');
@@ -271,15 +271,20 @@ const checks = {
       let turn = scene.turns.at(-1);
       while (page.game.screen !== 'card') {
         holdAsRecorded(page, file);
-        const before = { open: run.shot, landed: run.shots.length };
+        const before = { open: run.shot, landed: run.shots.length, looksBack: page.game.screen === 'look back' };
         const picture = passTime(page, 1 / 60);
         const place = `${file.name}, ${run.time.toFixed(2)} s`;
         const shot = run.shots.at(-1);
-        const justLanded = run.shots.length > before.landed;
+        const looksBack = page.game.screen === 'look back';
+
+        // The first READ is seen and heard only after the look back.
+        const justLanded = before.looksBack ? !looksBack : !looksBack && run.shots.length > before.landed;
 
         // Two steps make one picture, so several sounds may belong to it. None may be missing and none too many.
         const wanted = [];
-        if (run.shot && !before.open) wanted.push(...warningSounds(run, numbers).map(sound => play(...sound)));
+        const warnsAgain = looksBack && !before.looksBack && { shot, shots: run.shots.slice(0, -1) };
+        const warned = run.shot && !before.open ? run : warnsAgain;
+        if (warned) wanted.push(...warningSounds(warned, numbers).map(sound => play(...sound)));
         if (justLanded) wanted.push(...soundsOf(shot, scene.landed.pause / numbers.pause).map(sound => play(...sound)));
         if (scene.turns.at(-1) !== turn) wanted.push(play(scene.running ? 'scuff' : 'rustle'));
         turn = scene.turns.at(-1);
@@ -339,14 +344,14 @@ const checks = {
     page.dispatchEvent(new page.Event('blur'));
     now();
 
-    // The repeats of a held key are nobody's wish, and a key that went up unseen can go down again.
+    // The focus is back and the key still down. Then it counts again, and one that went up unseen can go down again.
     press(page, 'ArrowLeft', true, { repeat: true });
     now();
     press(page, 'ArrowLeft');
     press(page, 'ArrowRight');
     press(page, 'ArrowLeft');
     now();
-    same(keys, [1, -1, 1, 0, -1, 1, 1, 0, 0, -1, 0, 0, -1]);
+    same(keys, [1, -1, 1, 0, -1, 1, 1, 0, 0, -1, 0, -1, -1]);
     page.frameElement.remove();
   },
 
@@ -447,15 +452,17 @@ const checks = {
     const { run, scene } = page.game;
     passTime(page, 1);
     if (Math.abs(run.time - (0.7 - 2.4)) > 0.02) throw new Error(`After a second it is ${run.time}`);
+    let notes;
     while (scene.reads === 0) {
       holdAsRecorded(page, recorded[37]);
       const open = run.shot;
-      const { notes } = passTime(page, 0.02);
+      ({ notes } = passTime(page, 0.02));
       if (run.shot && !open) {
         sameSounds('warning', notes, warningSounds(run, numbers, 1 / 0.7).flatMap(sound => play(...sound)));
       }
-      if (scene.reads) sameSounds('READ', notes, soundsOf(run.shots.at(-1), 1 / 0.7).flatMap(sound => play(...sound)));
     }
+    while (page.game.screen === 'look back') ({ notes } = passTime(page, 0.02));
+    sameSounds('READ', notes, soundsOf(run.shots.at(-1), 1 / 0.7).flatMap(sound => play(...sound)));
 
     // 0.9 is made of more strokes than 1.3, and the words behind it are the same.
     const strokes = passTime(page, 0.5).orders.filter(({ values: [value] }) => value === orange);
@@ -472,6 +479,292 @@ const checks = {
     startRun(page);
     same([page.game.screen, page.game.slow], ['count', false]);
     page.frameElement.remove();
+  },
+
+  async 'The first READ comes once more, from the side of the line'() {
+    const { rules: { newRun, step, drop }, numbers, recorded } = await rulesAndRuns();
+    const { play } = await sounds();
+    const page = await openPage();
+    for (const [file, slow] of [[recorded[12], true], [recorded[37], false]]) {
+      // The button for it is only on the title, and there it is at first and after a slow run.
+      if (slow) page.document.querySelector('#slow').click();
+      const pace = slow ? 0.7 : 1;
+      page.sent.length = 0;
+      startRun(page);
+      const { run, scene } = page.game;
+      let times = 0;
+      while (page.game.screen !== 'card') {
+        holdAsRecorded(page, file);
+        const { notes } = passTime(page, 1 / 60);
+        if (page.game.screen !== 'look back') continue;
+        times++;
+        const shot = run.shots.at(-1);
+        const place = `${file.name}, shot ${run.shots.length}`;
+        same([place, kindOf(shot), scene.reads], [place, 'read', 1]);
+        const warning = warningSounds({ shot, shots: run.shots.slice(0, -1) }, numbers, 1 / pace);
+        sameSounds(`${place}, the warning`, notes, warning.flatMap(sound => play(...sound)));
+        await checkLookBack(page, place, shot, slow ? '1.3' : '0.9', numbers.wait / pace);
+        const landing = soundsOf(shot, scene.landed.pause / numbers.pause / pace);
+        sameSounds(`${place}, after it`, page.lastPicture.notes, landing.flatMap(sound => play(...sound)));
+
+        // Since the look back another key is down.
+        passTime(page, 1 / 60);
+        same([place, run.key], [place, -1]);
+      }
+      same([file.name, times, page.game.errors], [file.name, 1, 0]);
+
+      // The keys it has told the line are those of the run. So a run without a look back ends with the same points.
+      const again = newRun(-2.4);
+      for (const key of page.sent.flatMap(({ keys }) => keys ?? [])) step(again, key);
+      same([file.name, again.over, again.points, again.time], [file.name, true, run.points, run.time]);
+      drop(again);
+      release(page);
+      passTime(page, 25.1);
+      same(page.game.screen, 'show');
+    }
+
+    // The unseen run while loading, and two for each run: its own and that of the look back.
+    same(page.runs.length, 5);
+    for (const run of page.runs) await isDropped(page, run);
+    page.frameElement.remove();
+  },
+
+  async 'The line sees the same run, in words of its own'() {
+    const { numbers, recorded } = await rulesAndRuns();
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    const button = line.document.querySelector('#slow');
+    const { words } = passTime(line, 0.05);
+    same([words.at(-1), line.look.drawnKeys(), button.checkVisibility()], ["Who's next?", [], false]);
+    onlyForTheLine('the show', words);
+
+    startRun(player);
+    let asked = false;
+    const seen = new Set();
+    while (player.game.screen !== 'card') {
+      // Somebody stands still for a while, so that he asks whether they are still there.
+      const rests = player.game.run.time > 20 && !asked;
+      asked ||= rests && player.game.scene.alone > 11;
+      if (!rests) holdAsRecorded(player, recorded[12]);
+      else if (asked) press(player, codes[1]);
+      else release(player);
+      const [, picture] = passTogether([player, line], 0.05);
+      const { run } = line.game;
+      const place = `${line.game.screen}, ${run.time.toFixed(2)} s`;
+      sameRun(place, player, line, picture);
+      onlyForTheLine(place, picture.words);
+      if (line.game.screen === 'card') break;
+      seen.add(await checkWordsOfTheLine(place, picture, line.game, numbers));
+    }
+    same([...seen].sort(), ['He learns', 'count', 'right', 'tests']);
+    same([line.sound, line.game.errors, player.game.errors], [undefined, 0, 0]);
+    await isDropped(line, line.game.run);
+
+    // Whoever gets everything in the right order has nothing to ask for again.
+    same(line.sent.filter(({ hello }) => hello).length, 1);
+    player.frameElement.remove();
+    line.frameElement.remove();
+  },
+
+  async 'The second window joins at any moment'() {
+    const { recorded } = await rulesAndRuns();
+    const player = await openPage();
+    player.document.querySelector('#slow').click();
+    const moments = {
+      '12 seconds into a slow run': ({ run }) => run.time >= 12,
+      'in the count': ({ run }) => run.time >= -1.5,
+      'in the look back': ({ screen }) => screen === 'look back',
+      'on the card': ({ screen }) => screen === 'card',
+    };
+    for (const [when, isNow] of Object.entries(moments)) {
+      startRun(player);
+      while (!isNow(player.game)) {
+        holdAsRecorded(player, recorded[12]);
+        passTime(player, 0.05);
+      }
+      const line = await openPage('index.html?line');
+      for (let pictures = 0; pictures < 60; pictures++) {
+        holdAsRecorded(player, recorded[12]);
+        const [, picture] = passTogether([player, line], 0.05);
+        sameRun(`${when}, picture ${pictures}`, player, line, picture);
+      }
+      same([when, line.game.errors, line.game.slow], [when, 0, when.includes('slow')]);
+      line.frameElement.remove();
+      while (player.game.screen !== 'card') {
+        holdAsRecorded(player, recorded[12]);
+        passTime(player, 0.05);
+      }
+      passTime(player, 1.5);
+    }
+    same(player.game.errors, 0);
+    player.frameElement.remove();
+  },
+
+  async 'The second window goes home by itself and follows the next run'() {
+    const line = await openPage('index.html?line');
+    const first = await openPage();
+    startRun(first);
+    passTogether([first, line], 6);
+    const { run } = line.game;
+    same([line.game.screen, run.time], ['run', first.game.run.time]);
+    first.frameElement.remove();
+    passTime(line, 2.8);
+    same(line.game.screen, 'run');
+
+    // Another window for the line is no player.
+    new line.BroadcastChannel('unreadable').postMessage({ here: {} });
+    passTime(line, 0.3);
+    same([line.game.screen, line.game.run, line.game.scene], ['show', null, null]);
+    await isDropped(line, run);
+
+    // The next one. A window that is hidden gets its messages, but no pictures.
+    const player = await openPage();
+    startRun(player);
+    passTogether([player, line], 1);
+    passTime(player, 5);
+    line.nextPicture(3600);
+    same(line.game.screen, 'run');
+    sameRun('after an hour', player, line, passTogether([player, line], 0.05)[1]);
+
+    // And the other way round: the player's window is hidden for a while and comes back.
+    passTime(line, 4);
+    same(line.game.screen, 'show');
+    sameRun('the player is back', player, line, passTogether([player, line], 0.1)[1]);
+
+    // A real message takes a moment, and more keys come before the answer does.
+    passTime(line, 4);
+    line.sent.length = 0;
+    onTheWay = [];
+    for (let pictures = 0; pictures < 3; pictures++) passTime(player, 0.05);
+    while (onTheWay.length) onTheWay.shift()();
+    onTheWay = null;
+    same(line.sent.filter(({ hello }) => hello).length, 1);
+    sameRun('after one hello', player, line, passTogether([player, line], 0.05)[1]);
+
+    // Nobody presses a key on the card, and nothing happens there. It still isn't silent.
+    while (player.game.screen !== 'card') passTogether([player, line], 0.05);
+    release(player);
+    passTogether([player, line], 10);
+    same(line.game.screen, 'card');
+    passTime(line, 4);
+    passTogether([player, line], 1.1);
+    same([line.game.screen, line.game.run.points], ['card', player.game.run.points]);
+    passTogether([player, line], 15);
+    same([player.game.screen, line.game.screen], ['show', 'show']);
+
+    // Whoever walks away takes the line's picture along at once.
+    startRun(player);
+    release(player);
+    let pictures = 0;
+    for (; player.game.screen !== 'show' && pictures < 400; pictures++) passTogether([player, line], 0.05);
+    same([line.game.screen, line.game.run, line.game.errors, player.game.errors], ['show', null, 0, 0]);
+    player.frameElement.remove();
+    line.frameElement.remove();
+  },
+
+  async 'Keys work whichever window was clicked last'() {
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    const keys = [];
+    const now = () => {
+      passTogether([player, line], 1 / 60, 1 / 60);
+      keys.push(player.game.run.key);
+    };
+    const leaves = (page, how = 'blur') => page.dispatchEvent(new page.Event(how));
+    const again = { repeat: true };
+
+    // None of these starts a run.
+    for (const [code, more] of [['Space'], ['ArrowLeft', again], ['KeyA', { ctrlKey: true }]]) {
+      press(line, code, true, more);
+      press(line, code, false);
+      passTogether([player, line], 0.05);
+      same([code, player.game.screen], [code, 'show']);
+    }
+    const told = line.sent.filter(({ key }) => key);
+    same(told.map(({ key, down }) => [key, down]).slice(0, 2), [['Space', true], ['Space', false]]);
+
+    // The line's window never plays anything, so the player's has to wake up for a key over there. A browser only lets
+    // it do that if somebody has pressed a key in it before.
+    player.pressed = true;
+    const { defaultPrevented } = press(line, 'ArrowRight');
+    const { notes } = passTime(player, 0.1);
+    if (!noSound && !notes.length) throw new Error('No beep');
+    passTogether([player, line], 0.05);
+    same([defaultPrevented, player.game.screen, line.game.screen], [true, 'count', 'count']);
+    now();
+    press(player, 'ArrowLeft');
+    now();
+    press(player, 'ArrowLeft', false);
+    now();
+    press(line, 'ArrowRight', false);
+    now();
+    same(keys.splice(0), [1, -1, 1, 0]);
+
+    // Somebody clicks into the other window while a key is down. The repeats and the key up arrive there.
+    for (const [from, to] of [[player, line], [line, player]]) {
+      press(from, 'ArrowRight');
+      now();
+      leaves(from);
+      now();
+      press(to, 'ArrowRight', true, again);
+      now();
+      press(to, 'ArrowRight', true, again);
+      now();
+      press(to, 'ArrowRight', false);
+      now();
+      same(keys.splice(0), [1, 0, 1, 1, 0]);
+
+      // Or into something else altogether, or closes the window.
+      for (const how of ['blur', 'pagehide']) {
+        press(to, 'ArrowLeft');
+        now();
+        leaves(to, how);
+        now();
+      }
+      same(keys.splice(0), [-1, 0, -1, 0]);
+    }
+
+    // A key over there counts as being there.
+    for (let times = 0; times < 2; times++) {
+      passTogether([player, line], 9);
+      press(line, 'ArrowLeft');
+      press(line, 'ArrowLeft', false);
+    }
+    passTogether([player, line], 9);
+    same(['show', 'card'].includes(player.game.screen), false);
+    same([player.game.errors, line.game.errors], [0, 0]);
+    player.frameElement.remove();
+    line.frameElement.remove();
+  },
+
+  async 'The second window says once a second how it is doing'() {
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    passTogether([player, line], 3);
+    startRun(player);
+    const reports = () => line.sent.flatMap(({ here }) => here ?? []);
+    const before = reports().length;
+    for (let pictures = 0; pictures < 180; pictures++) passTogether([player, line], 1 / 60);
+    const smooth = reports().at(-1);
+    same([reports().length - before, smooth.late, smooth.errors], [3, 0, 0]);
+    if (smooth.pictures < 120 || smooth.pictures > 180) throw new Error(`${smooth.pictures} pictures in 3 s`);
+    if (!(smooth.memory > 10 && smooth.memory < 4000)) throw new Error(`${smooth.memory} MB`);
+
+    // One picture comes late, and one thing goes wrong.
+    line.nextPicture(0.2);
+    line.reportError(new Error('One error in the second window on purpose'));
+    for (let pictures = 0; pictures < 60; pictures++) passTogether([player, line], 1 / 60);
+    const { late, slowest, errors } = reports().at(-1);
+    same([late, Math.round(slowest), errors], [1, 200, 1]);
+
+    // They count anew for each run.
+    while (player.game.screen !== 'card') passTogether([player, line], 0.05);
+    passTogether([player, line], 1.5);
+    startRun(player);
+    passTogether([player, line], 1.05, 1 / 60);
+    if (reports().at(-1).pictures > 70) throw new Error('It still counts those of the run before');
+    player.frameElement.remove();
+    line.frameElement.remove();
   },
 
   async 'A whole run sounds clean'() {
@@ -515,7 +808,8 @@ const checks = {
     const missing = [];
     for (const { name } of [{ name: 'index.html' }, ...performance.getEntriesByType('resource')]) {
       // Nobody needs these offline: the service worker, its list, and the copies that the check above has asked for.
-      if (/service-worker(-assets)?\.js$|\?check$/.test(name)) continue;
+      // The second window is the same page, and the service worker gives every window index.html.
+      if (/service-worker(-assets)?\.js$|\?(check|line)$/.test(name)) continue;
       if (!await caches.match(name, { cacheName: `offline-cache-${game.build}` })) missing.push(name);
     }
     if (missing.length) throw new Error(`Not stored: ${missing.join(', ')}`);
@@ -825,6 +1119,46 @@ function standInSound(page) {
   };
 }
 
+/** Every channel that a page in a frame has opened. */
+const channels = [];
+
+/** A list for the messages while a check holds them up, as on a real channel. Otherwise they arrive at once. */
+let onTheWay = null;
+
+/** It delivers at once, and only to pages in frames. Otherwise a game in a window next to this one would listen in. */
+function standInChannel(page) {
+  page.sent = [];
+  page.BroadcastChannel = class extends page.EventTarget {
+    constructor(name) {
+      super();
+      this.name = name;
+      channels.push({ page, channel: this });
+    }
+
+    postMessage(message) {
+      page.sent.push(page.structuredClone(message));
+      for (const { page: other, channel } of channels) {
+        if (channel === this || channel.name !== this.name || other.closed) continue;
+        const data = other.structuredClone(message);
+        const arrive = () => channel.dispatchEvent(new other.MessageEvent('message', { data }));
+        if (onTheWay) onTheWay.push(arrive);
+        else arrive();
+      }
+    }
+  };
+}
+
+/** Every run that a page has asked C# for, also those that window.game doesn't show. */
+function rememberRuns(page) {
+  page.runs = [];
+  const { set } = page.WeakMap.prototype;
+  page.WeakMap.prototype.set = function (key, value) {
+    // This is how rules.js remembers the number of a run.
+    if (key.shots) page.runs.push(key);
+    return set.call(this, key, value);
+  };
+}
+
 /** The time of the page goes on only when a check says so. */
 function standInClock(page) {
   let waiting = [];
@@ -849,9 +1183,9 @@ function standInClock(page) {
  * The page as a visitor opens it, in a frame. It is there as soon as its first screen is. C# may still be starting, and
  * what it is made of can be held back until a check lets it come.
  */
-async function openFrame(rulesCome) {
+async function openFrame(address, rulesCome) {
   const frame = document.createElement('iframe');
-  Object.assign(frame, { src: 'index.html', width: 1280, height: 720 });
+  Object.assign(frame, { src: address, width: 1280, height: 720 });
   let page;
 
   // The first script of index.html calls this, before anything else of the page runs.
@@ -859,6 +1193,8 @@ async function openFrame(rulesCome) {
     page = opened;
     standIns(page);
     standInClock(page);
+    standInChannel(page);
+    rememberRuns(page);
 
     // Its own copy of each module, the one that the page uses.
     page.use = file => page.eval(`import('./${file}')`);
@@ -879,9 +1215,9 @@ async function openFrame(rulesCome) {
   return page;
 }
 
-/** The same, and the rules are there. */
-async function openPage() {
-  const page = await openFrame();
+/** The same, and the rules are there. With ?line it is the window for the people in line. */
+async function openPage(address = 'index.html') {
+  const page = await openFrame(address);
   page.look = await page.use('look.js');
   await (await page.use('rules.js')).ready();
   passTime(page, 0.05);
@@ -904,6 +1240,15 @@ function passTime(page, seconds) {
   };
 }
 
+/** The same time on two pages, in turn. Gives back the last picture of each. */
+function passTogether(pages, seconds, atMost = 0.05) {
+  let pictures;
+  for (let left = seconds; left > 1e-9; left -= atMost) {
+    pictures = pages.map(page => passTime(page, Math.min(left, atMost)));
+  }
+  return pictures;
+}
+
 /** All that reaches the player in this time: the last picture, every sound, and the page around it. */
 function playersSide(page, seconds) {
   const { orders, notes } = passTime(page, seconds);
@@ -920,7 +1265,7 @@ function pageInWords({ document: { documentElement } }) {
 /** The same moment as the line sees it. */
 function pictureOfTheLine(page) {
   page.drawn.length = 0;
-  page.look.drawRun(page.game.scene, 'line');
+  page.look.drawRun(page.game.scene, 'line', { pace: page.game.slow ? 0.7 : 1 });
   return page.drawn.filter(({ canvas }) => canvas.isConnected);
 }
 
@@ -946,6 +1291,92 @@ function startRun(page) {
   press(page, codes[1]);
   if (!page.game.run) throw new Error(`No run after a key on ${page.game.screen}`);
   page.startsAt = page.game.run.x;
+}
+
+/** The line stands where the player stands. Only during the look back it doesn't know yet that the shot has landed. */
+function sameRun(place, player, line, picture) {
+  const { screen, run, slow, night } = player.game;
+  if (screen === 'look back') {
+    const { shots, shot } = line.game.run;
+    const sameButForTheShot = ['run', run.shots.length - 1, run.shots.at(-1).time];
+    same([place, line.game.screen, shots.length, shot?.time], [place, ...sameButForTheShot]);
+    return;
+  }
+  const inNumbers = ({ time, x, key, points, shots }) => [place, time, x, key, points, shots.length];
+  same([...inNumbers(line.game.run), line.game.slow, line.game.night], [...inNumbers(run), slow, night]);
+  same([place, line.game.screen], [place, screen]);
+  if (screen === 'card') return;
+  const [seen, wanted] = [picture.orders, pictureOfTheLine(player)].map(inWords);
+  if (seen !== wanted) throw new Error(`${place}: another picture. ${firstDifference(seen, wanted)}`);
+}
+
+/** What he says to the player, and how to play. */
+function onlyForTheLine(place, words) {
+  const forThePlayer = /^(Test shots|Get out|Good shoot|So does|The less|Last ten|Still there|Press|Hold)|Let go/;
+  const strange = words.filter(word => forThePlayer.test(word));
+  if (strange.length) throw new Error(`${place}: the line reads ${strange.join(' ')}`);
+}
+
+/** How good his guesses are, counted once more from the shots. Gives back which part of the run it was. */
+async function checkWordsOfTheLine(place, { orders, words }, { screen, run, scene }, { tests }) {
+  const landed = scene.landed;
+  const ofTheLine = /^(Warm-up|You see|The player|He's|\d+ of \d+)/;
+  const said = words.filter(word => ofTheLine.test(word));
+  if (run.shots.length < tests) {
+    same([place, ...said], [place, 'Warm-up']);
+    // The 1 stays on his sign while it closes.
+    const digit = run.time < 0.06 ? Math.max(Math.ceil(run.time / -0.8), 1) : 0;
+    if (digit && !await hasTape(orders, `${digit}`, 108)) throw new Error(`${place}: no ${digit}`);
+    return screen === 'count' ? 'count' : 'tests';
+  }
+
+  // A READ counts as soon as the word is on the picture, and that comes sooner in a short pause.
+  if (landed?.kind === 'read' && landed.age < landed.pause) return 'right';
+  const sure = run.shots.filter(shot => shot.sure);
+  const howGood = ["He's right", `${sure.filter(({ hit }) => hit).length} of ${sure.length}`];
+  const wanted = ['You see his guess.', "The player can't.", ...sure.length ? howGood : ["He's learning..."]];
+  same([place, ...said], [place, ...wanted]);
+  return sure.length ? 'right' : 'He learns';
+}
+
+/** From its first picture to the first one after it. His photo stands there before you do. */
+async function checkLookBack(page, place, shot, howLongAgo, wait) {
+  const { scene, run } = page.game;
+  const still = JSON.stringify([run.time, scene.clock, scene.landed.age]);
+  let seconds = 1 / 60;
+  let fromHisPicture;
+  for (let picture = passTime(page, 1e-6); page.game.screen === 'look back'; seconds += 1 / 60) {
+    const { orders, words, notes } = picture;
+    const points = Math.round(scene.points).toLocaleString('en-US');
+    same([place, ...words], [place, points, `${howLongAgo} seconds`, 'earlier']);
+    if (await hasTape(orders, 'READ', 54)) throw new Error(`${place}: READ too early`);
+    same([place, JSON.stringify([run.time, scene.clock, scene.landed.age])], [place, still]);
+    if (notes.length) throw new Error(`${place}: something is heard after ${seconds} s`);
+    if (!picture.shows(yourFur)) throw new Error(`${place}: you aren't there`);
+
+    // It needs a moment to stand up, and grows a little at the half.
+    if (seconds > wait * 0.7) {
+      const photos = photosIn(orders);
+      const colours = JSON.stringify(allIn(photos[0]?.copied ?? []).map(({ values }) => values));
+      same([place, photos.length, colours.includes(lightFace)], [place, 1, true]);
+
+      // The ring is where your feet are.
+      const ring = orders.find(({ name, values: [, y] }) => name === 'ellipse' && y === 746);
+      fromHisPicture = ring.values[0] - photos[0].middle;
+    }
+
+    // What is pressed now changes nothing in it.
+    release(page);
+    press(page, codes[seconds > 0.3 ? -1 : 1]);
+    picture = page.lastPicture = passTime(page, 1 / 60);
+  }
+  if (Math.abs(seconds - wait) > 0.03) throw new Error(`${place}: it takes ${seconds} s`);
+
+  // You end up where you were when the shot landed, but for the last steps.
+  const wanted = (shot.end - shot.aim) * 0.92;
+  const off = Math.abs(fromHisPicture - wanted);
+  if (!(off < 12)) throw new Error(`${place}: you stand ${off} from where you were`);
+  if (shot !== run.shots.at(-1)) throw new Error(`${place}: another shot has landed`);
 }
 
 /** C# would keep every run of the day. */

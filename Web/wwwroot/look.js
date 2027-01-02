@@ -396,12 +396,12 @@ function rememberRead(scene) {
 
 /**
  * One whole picture, from the back to the front. `side` is 'player' or 'line', and `pace` is how fast the game runs: 1,
- * or less with "Slower".
+ * or less with "Slower". With `lookBack` the words say how long ago it was, and not how good his guesses are.
  */
-export function drawRun(scene, side, { pace = 1 } = {}) {
+export function drawRun(scene, side, { pace = 1, lookBack = false } = {}) {
   startPicture();
   const now = momentOf(scene, side, pace);
-  const { forLine, warning, mind, landed, kind, age, away } = now;
+  const { forLine, warning, mind, landed, kind, age, away, start } = now;
   const read = kind === 'read';
   forest(now);
   stringWithPhotos(now);
@@ -419,9 +419,11 @@ export function drawRun(scene, side, { pace = 1 } = {}) {
   if (mind?.sure) wordOfHisGuess(now);
   if (landed?.shot.points) pointsAndThought(now);
   if (!forLine && (!read || away > 0)) hisSign(now);
+  if (forLine && start < 0) hisSignForTheLine(now);
   pointsAtTheEdge(now);
   timeAtTheEdge(now);
-  if (forLine) wordsForTheLine(now);
+  if (lookBack) howLongAgo(now);
+  else if (forLine) wordsForTheLine(now);
   if (read && away < 1) pictureHeHoldsUp(now);
 }
 
@@ -472,8 +474,8 @@ function darken({ readAge, away }) {
 // ---- The title ----
 // It is there before C# is, so nothing here may ask for `numbers`.
 
-/** What a visitor sees until somebody presses a key. `seconds` is how long it has been there. */
-export function drawTitle(seconds) {
+/** What you see until somebody presses a key. `seconds` is how long it has been there, `side` 'player' or 'line'. */
+export function drawTitle(seconds, side) {
   startPicture();
   const you = youOnTheTitle(seconds % 7);
   const he = heOnTheTitle(seconds, you.walks);
@@ -490,7 +492,8 @@ export function drawTitle(seconds) {
   pen.scale(1.4 * you.dir, 1.4);
   bigfoot(you, yourColours());
   pen.restore();
-  drawKeys('Press ◀ or ▶ to run. Let go to stop.', 800, 838, 40, you.walks ? you.dir : 0, 'center');
+  if (side === 'line') words("Who's next?", 800, 848, 60, white, 'center');
+  else drawKeys('Press ◀ or ▶ to run. Let go to stop.', 800, 838, 40, you.walks ? you.dir : 0, 'center');
 }
 
 /** Left, a stop, and back to the right, over and over. */
@@ -994,14 +997,27 @@ function hisSign(now) {
   const h = 52 + 54 * lines.length;
   const y = 334;
   pullOpen({ w, h, y, open, rise: rise(now) }, () => {
-    if (digit) digitOfTheCount(now, 800 - w / 2 + 66, y + h / 2 - 46);
+    if (digit) digitOfTheCount(now, 800 - w / 2 + 66, y + h / 2 - 46, 92);
     lines.forEach((line, i) => words(line, 800 + forDigit / 2, y + 68 + 54 * i, 44, ink, 'center'));
   });
 }
 
-function digitOfTheCount({ digit, run, start }, x, y) {
+/** The line sees only the digit. The 1 stays on the sign while it closes. */
+function hisSignForTheLine(now) {
+  const { sign: { lines, came }, clock, run, digit } = now;
+  if (!lines) return;
+  const open = digit ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(run.time, 0, 0.12);
+  const shown = digit || 1;
+  const h = 168;
+  const y = 334;
+  pullOpen({ w: 172, h, y, open, rise: rise(now) }, () => {
+    digitOfTheCount({ ...now, digit: shown }, 800 - widthOfTape(`${shown}`, 108) / 2, y + h / 2 - 54, 108);
+  });
+}
+
+function digitOfTheCount({ digit, run, start }, x, y, h) {
   const since = run.time - start * digit / 3;
-  tape(String(digit), x, y, 92, () => between(1.7, 1, arrive(since, 0, 0.16)));
+  tape(String(digit), x, y, h, () => between(1.7, 1, arrive(since, 0, 0.16)));
 }
 
 /**
@@ -1061,6 +1077,11 @@ function wordsForTheLine({ run, landed, kind, age, readAge }) {
   growAround(80, 336, 1 + (read ? 0.45 * swell(readAge - 0.33, 0.3) : larger));
   words(`${right} of ${sure.length}`, 80, 336, 76, white);
   pen.restore();
+}
+
+function howLongAgo({ pace }) {
+  words(`${(numbers.wait / pace).toFixed(1)} seconds`, 80, 262, 60, white);
+  words('earlier', 80, 328, 60, white);
 }
 
 // ---- The forest ----
