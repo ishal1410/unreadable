@@ -789,9 +789,9 @@ const checks = {
       ]);
       same([file.name, told.offsetWidth, page.getComputedStyle(told).clipPath], [file.name, 1, 'inset(50%)']);
 
-      // The tag lies on letters that you haven't earned.
+      // The tag lies on letters that you haven't earned, and on the card. In a wide font it goes further to the left.
       const onTheTag = placesOfWords(page, orders).find(({ text }) => text === tag[0]);
-      const [from, to] = word === 'READ' ? [232, 517] : [885, 1290];
+      const [from, to] = word === 'READ' ? [228, 517] : [885, 1290];
       if (onTheTag && (onTheTag.left - 20 < from - 1 || onTheTag.right + 20 > to)) {
         throw new Error(`${file.name}: the tag goes from ${onTheTag.left} to ${onTheTag.right}`);
       }
@@ -1132,9 +1132,14 @@ const checks = {
           const fits = [left >= edge.left + 6, right <= edge.right - 6, top >= edge.top, bottom <= edge.bottom];
           same([file.name, font, button.textContent, ...fits].slice(3), Array(4).fill(true));
 
-          // Smaller only where it has to be.
-          const size = parseFloat(page.getComputedStyle(button).fontSize) / 12.8;
-          if (!font || size > 2.5) same([button.textContent, size.toFixed(2)], [button.textContent, '2.50']);
+          // Smaller only where it has to be. The page's own font may be a wide one too.
+          const sizeNow = () => parseFloat(page.getComputedStyle(button).fontSize) / 12.8;
+          const size = sizeNow();
+          const fit = button.style.getPropertyValue('--fit');
+          button.style.removeProperty('--fit');
+          const hasRoom = button.firstElementChild.offsetWidth + sizeNow() * 12.8 <= button.clientWidth;
+          button.style.setProperty('--fit', fit);
+          same([button.textContent, hasRoom, size.toFixed(2) === '2.50'], [button.textContent, hasRoom, hasRoom]);
         }
       }
 
