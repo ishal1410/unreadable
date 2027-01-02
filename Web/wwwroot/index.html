@@ -10,7 +10,7 @@
     // ?check opens this page in a frame and puts things in the place of the browser's own. Before anything else runs.
     if (frameElement) parent.standIns?.(window);
 
-    // Here already, or the people in line would see "Slower" for a moment.
+    // Here already, or the people in line would see the two switches for a moment.
     document.documentElement.dataset.side = new URLSearchParams(location.search).has('line') ? 'line' : 'player';
   </script>
   <style>
@@ -44,10 +44,9 @@
     p {
       margin: 0;
     }
-    #slow {
+    button {
       position: absolute;
       left: 4.4%;
-      top: min(87.2%, 100% - 51px);
       min-height: 24px;
       padding: 0.6cqw 0.8cqw 0.6cqw 3.3cqw;
       background: none;
@@ -57,7 +56,7 @@
       font: 800 2cqw/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
       cursor: pointer;
     }
-    #slow::before {
+    button::before {
       content: "";
       box-sizing: border-box;
       position: absolute;
@@ -68,7 +67,7 @@
       border: 0.28cqw solid #fff;
       border-radius: 0.3cqw;
     }
-    #slow[aria-pressed="true"]::after {
+    button[aria-pressed="true"]::after {
       content: "";
       position: absolute;
       left: 1.1cqw;
@@ -77,12 +76,26 @@
       height: 0.8cqw;
       background: #fff;
     }
-    #slow:focus-visible {
+    button:focus-visible {
       outline: 0.4cqw solid #fff;
       outline-offset: 0.3cqw;
     }
-    [data-side="line"] #slow,
-    body:not([data-screen="show"]) #slow,
+    #slow {
+      top: min(87.2%, 100% - 51px);
+    }
+    #calm {
+      top: min(92.8%, 100% - 25px);
+    }
+    /* Here the name of the game stands in the corner, and the two keys where the build is. */
+    [data-part="piece"] :is(#slow, #calm) {
+      top: 85.4%;
+    }
+    [data-part="piece"] #calm {
+      left: 15.6%;
+    }
+    [data-side="line"] button,
+    body:not([data-screen="show"]) button,
+    [data-part="piece"] footer,
     [data-screen]:not([data-screen="show"]) footer {
       display: none;
     }
@@ -96,6 +109,7 @@
       <p id="offline"></p>
     </footer>
     <button id="slow" type="button" aria-pressed="false">Slower</button>
+    <button id="calm" type="button" aria-pressed="false">Less motion</button>
   </main>
   <script type="module">
     const params = new URLSearchParams(location.search);

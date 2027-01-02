@@ -152,9 +152,11 @@ const checks = {
           page.look.setNight(night);
           startRun(page);
 
-          // Once more, should the page have chosen another one for this run. And one of the runs is a slow one.
+          // Once more, because the page has chosen another one for this run. And one of the runs is a slow one, and one
+          // has less motion, which is drawn in other ways.
           page.look.setNight(night);
           if (file === recorded[12]) page.document.querySelector('#slow').click();
+          if (file === recorded[0]) page.document.querySelector('#calm').click();
         }
         expectSomethingElse(pages[1].game.run);
         let asked = false;
@@ -180,13 +182,13 @@ const checks = {
         for (const page of pages) passTime(page, 1.5);
       }
     }
-    if (moments < 300) throw new Error(`Only ${moments} moments`);
+    if (moments < 900) throw new Error(`Only ${moments} moments`);
     for (const page of pages) page.frameElement.remove();
   },
 
   async 'The title is there before the rules are'() {
     let letRulesCome;
-    const page = await openFrame('index.html', new Promise(done => { letRulesCome = done; }));
+    const page = await openFrame('index.html', { rulesCome: new Promise(done => { letRulesCome = done; }) });
     const look = await page.use('look.js');
     const { words, orders } = passTime(page, 0.5);
 
@@ -197,6 +199,10 @@ const checks = {
     if (missing.length) throw new Error(`Not on the stage: ${missing.join(', ')}`);
     if (!await hasTape(orders, 'UNREADABLE', 104)) throw new Error('The name is missing');
     same(look.drawnKeys().map(({ way }) => way), [-1, 1]);
+
+    // The piece after it needs C#, so the title stays as long as it takes.
+    if (!await hasTape(passTime(page, 13).orders, 'UNREADABLE', 104)) throw new Error('After 13 s the title is gone');
+    same(page.document.body.dataset.part, 'title');
 
     // Whoever presses a key too early gets the run as soon as C# is there.
     press(page, 'ArrowRight');
@@ -212,6 +218,478 @@ const checks = {
     same(sentences.filter(sentence => !words.includes(sentence)), []);
     same(page.game.errors, 0);
     page.frameElement.remove();
+  },
+
+  async 'On the title your legs run forwards, whichever way you go'() {
+    const page = await openPage();
+    const pushed = { '-1': 0, 1: 0 };
+    let before = null;
+    for (let pictures = 0; pictures < 350; pictures++) {
+      const you = yourFeet(passTime(page, 1 / 60).orders);
+
+      // A foot that stands on the ground stays behind while you go on. The next one comes down in front.
+      const standing = you.feet[0].y > you.feet[1].y ? 0 : 1;
+      if (before && you.x !== before.x && standing === before.standing) {
+        const way = Math.sign(you.x - before.x);
+        same([you.x, you.dir], [you.x, way]);
+        pushed[way] -= (you.feet[standing].x - you.x - before.feet[standing].x + before.x) * way;
+      }
+      before = { ...you, standing };
+    }
+
+    // Backwards it would be under 0. For a moment the foot that comes down still moves forwards, so this is the sum.
+    if (!(pushed[-1] > 60 && pushed[1] > 30)) throw new Error(`The feet push back by ${JSON.stringify(pushed)}`);
+    page.frameElement.remove();
+  },
+
+  async 'Left alone it shows title, piece and joke, on one night after the other'() {
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+
+    // The space bar starts nothing. But now the sound is awake, and anything that is played would be noticed.
+    press(player, 'Space');
+    passTogether([player, line], 0.05);
+    const nights = [];
+    const parts = [];
+    const photos = new Set();
+    let apart = 0;
+    let trees = null;
+    const forests = {};
+    const secondsPlayed = () => player.runs.slice(1).reduce((sum, { time }) => sum + time, 0);
+    let played = secondsPlayed();
+    for (let pictures = 0; pictures < 1200; pictures++) {
+      const [picture, lines] = passTogether([player, line], 0.05);
+      const place = `after ${(pictures / 20).toFixed(1)} s`;
+      same([place, player.game.screen, line.game.screen, picture.notes.length], [place, 'show', 'show', 0]);
+
+      // Both show the same, but for the words.
+      const seen = await partOfTheShow(picture);
+      const part = seen ?? parts.at(-1)?.part;
+      const samePicture = copiesIn(picture) === copiesIn(lines);
+      if (!samePicture || seen !== await partOfTheShow(lines)) apart++;
+      if (part !== parts.at(-1)?.part) parts.push({ part, pictures: 0 });
+      parts.at(-1).pictures++;
+      const flashes = player.game.night !== nights.at(-1);
+      if (flashes) {
+        nights.push(player.game.night);
+
+        // At his flash, 1.8 s into the joke.
+        const { part: now, pictures: after } = parts.at(-1);
+        if (nights.length > 1) same([place, now, after > 34 && after < 39], [place, 'joke', true]);
+      }
+
+      // The trees go along with you and never jump, not even when a piece begins or ends. Only behind his flash, and
+      // before the first piece, because C# was still starting when that title came.
+      const [forest, nearTrees] = picture.orders.findLast(({ name, values: [, , , w, h] }) => {
+        return name === 'drawImage' && w === 1600 && h < 900;
+      }).values;
+      forests[player.game.night] = forest;
+      const jump = Math.abs(nearTrees - (trees ?? nearTrees)) % 1600;
+      if (pictures > 130 && !flashes && Math.min(jump, 1600 - jump) > 25) throw new Error(`${place}: the trees jump`);
+      trees = nearTrees;
+
+      // All the steps before a piece would take too long for one picture.
+      const seconds = secondsPlayed();
+      if (seconds - played > 1) throw new Error(`${place}: ${seconds - played} s of a run in one picture`);
+      played = seconds;
+
+      // How to play is always there, and the line never reads it.
+      same([place, ...player.look.drawnKeys().map(({ way }) => way)], [place, -1, 1]);
+      same([place, picture.words.includes('Press'), lines.words.includes("Who's next?")], [place, true, true]);
+      onlyForTheLine(place, lines.words);
+      const secret = seen === 'piece' ? ['The crowd sees', "You won't."] : [];
+      const onlyForThePlayer = ({ words }) => words.filter(word => /^(The crowd|You won)/.test(word));
+      same([place, ...onlyForThePlayer(picture)], [place, ...secret]);
+      same([place, ...onlyForThePlayer(lines)], [place]);
+      if (part !== 'joke') continue;
+      const [photo] = photosIn(picture.orders);
+      if (photo?.width > 300) photos.add(`${player.game.night} ${wordsOn(photo.copied)}`);
+    }
+    same(nights, ['cloud9', 'jetbrains', 'home', 'cloud9']);
+    same(new Set(Object.values(forests)).size, 3);
+    const year = new Date().getFullYear();
+    same([...photos], [`jetbrains 1970`, `home ${year}`, `cloud9 ${year}`]);
+    same(parts.slice(0, 7).map(({ part }) => part), ['title', 'piece', 'joke', 'title', 'piece', 'joke', 'title']);
+    const lengths = parts.slice(1, 6).map(({ pictures }) => pictures / 20);
+    const wanted = [5.9, 3.9, 6, 5.9, 3.9];
+    if (lengths.some((length, i) => Math.abs(length - wanted[i]) > 0.16)) throw new Error(`They take ${lengths} s`);
+
+    // A message takes a moment, so one picture at each change may be another one.
+    if (apart > 2 * parts.length) throw new Error(`${apart} pictures of the two windows are different`);
+
+    // He is right, then wrong, then right again.
+    const pieces = player.runs.filter(({ time, shots }) => shots.length && time < 40);
+    const ends = pieces.slice(0, 3).map(({ shots }) => shots.slice(-3).map(kindOf).join());
+    same(ends, Array(3).fill('read,unread,read'));
+    same(new Set(pieces.slice(0, 3).map(({ points }) => points)).size, 3);
+    for (const page of [player, line]) {
+      const kept = await runsKept(page);
+      if (kept > 1) throw new Error(`C# still has ${kept} runs`);
+      same(page.game.errors, 0);
+    }
+
+    // Without the player's window the line's goes on by itself.
+    player.frameElement.remove();
+    const alone = new Set();
+    for (let pictures = 0; pictures < 1000; pictures++) {
+      const { words } = passTime(line, 0.05);
+      same(words.includes("Who's next?"), true);
+      alone.add(line.game.night);
+    }
+    same([alone.size, line.game.errors], [3, 0]);
+    line.frameElement.remove();
+  },
+
+  async 'A key starts a run in every part of the show'() {
+    const page = await openPage();
+    for (const wanted of ['piece', 'joke', 'title', 'piece']) {
+      let part;
+      while (part !== wanted) part = await partOfTheShow(passTime(page, 0.05));
+      passTime(page, 1);
+      const { night } = page.game;
+      startRun(page);
+      passTime(page, 0.05);
+      same([wanted, page.game.screen, page.game.night], [wanted, 'count', night]);
+      release(page);
+      passTime(page, 15.2);
+      same([wanted, page.game.screen], [wanted, 'show']);
+
+      // The piece that was broken off is gone, and the next one is played from its beginning.
+      part = null;
+      while (part !== 'piece') part = await partOfTheShow(passTime(page, 0.05));
+      const { runs } = page;
+      while (part === 'piece') part = await partOfTheShow(passTime(page, 0.05)) ?? 'joke';
+      const last = runs.findLast(({ time, shots }) => time > 20 && shots.length);
+      same([wanted, last.shots.slice(-3).map(kindOf).join()], [wanted, 'read,unread,read']);
+    }
+    const kept = await runsKept(page);
+    same([kept < 2, page.game.errors], [true, 0]);
+    page.frameElement.remove();
+  },
+
+  async "The line's show follows the player's"() {
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+
+    // The line goes first here, and a little faster. It must not begin a part or a night before it is told.
+    const standsIn = ({ document, game }) => [document.body.dataset.part, game.night];
+    passTogether([player, line], 1.1);
+    for (let pictures = 0; pictures < 640; pictures++) {
+      passTime(line, pictures % 4 ? 0.05 : 0.1);
+      same([pictures, ...standsIn(line)], [pictures, ...standsIn(player)]);
+      passTime(player, 0.05);
+    }
+
+    // The player's window loses a moment in the middle of a piece. The line waits and doesn't go back to the title.
+    const both = () => passTogether([player, line], 0.05);
+    while (await partOfTheShow(both()[0]) !== 'piece');
+    for (let pictures = 0; pictures < 20; pictures++) both();
+    for (let times = 0; times < 6; times++) passTime(line, 0.05);
+    for (let pictures = 0; pictures < 40; pictures++) {
+      same([pictures, await partOfTheShow(both()[1])], [pictures, 'piece']);
+    }
+
+    // Another window joins in the middle of one. It sees the title until it has caught up, and then the same piece.
+    while (await partOfTheShow(both()[0]) !== 'title');
+    while (await partOfTheShow(both()[0]) !== 'piece');
+    line.frameElement.remove();
+    const later = await openPage('index.html?line');
+    const parts = [];
+    for (let pictures = 0; pictures < 80; pictures++) {
+      const [picture, lines] = passTogether([player, later], 0.05);
+      parts.push(await partOfTheShow(lines));
+      if (pictures < 60) continue;
+      same([pictures, copiesIn(lines) === copiesIn(picture)], [pictures, true]);
+    }
+    same([parts[0], parts.at(-1)], ['title', 'piece']);
+    for (const page of [player, later]) {
+      same(page.game.errors, 0);
+      page.frameElement.remove();
+    }
+  },
+
+  async 'After a touch it says how to play with a finger'() {
+    const page = await openPage();
+    const howToPlay = { piece: 'Hold left or right', title: 'Hold left or right to run. Let go to stop.' };
+    const pointsWith = pointerType => page.document.body.dispatchEvent(
+      new page.PointerEvent('pointerdown', { pointerType, bubbles: true }));
+    for (const part of ['title', 'piece']) {
+      while (await partOfTheShow(passTime(page, 0.05)) !== part);
+      pointsWith('touch');
+      const { words } = passTime(page, 0.05);
+      same([part, words.includes(howToPlay[part]), page.look.drawnKeys().length], [part, true, 0]);
+      pointsWith('mouse');
+      same([part, passTime(page, 0.05).words.includes('Press'), page.look.drawnKeys().length], [part, true, 2]);
+    }
+    page.frameElement.remove();
+  },
+
+  async 'No screen names a company'() {
+    for (const night of ['home', 'cloud9', 'jetbrains']) {
+      const player = await openPage(`index.html?night=${night}`);
+      const line = await openPage(`index.html?line&night=${night}`);
+      for (let pictures = 0; pictures < 330; pictures++) {
+        const seen = passTogether([player, line], 0.05);
+        namesNobody(`show, ${night}`, seen.flatMap(({ orders }) => allWords(orders)));
+        same([player.game.night, line.game.night], [night, night]);
+      }
+      for (const page of [player, line]) namesNobody(`page, ${night}`, wordsOfThePage(page));
+      player.frameElement.remove();
+      line.frameElement.remove();
+    }
+  },
+
+  async 'A night changes nothing that has to be read'() {
+    const { recorded } = await rulesAndRuns();
+    const nights = [];
+    for (const night of ['home', 'cloud9', 'jetbrains']) {
+      const player = await openPage(`index.html?night=${night}`);
+      nights.push({ night, player });
+      startRun(player);
+    }
+    while (nights[0].player.game.screen !== 'card') {
+      const seen = nights.map(({ night, player }) => {
+        holdAsRecorded(player, recorded[37]);
+        const { orders, notes, words } = passTime(player, 0.05);
+        const forTheLine = player.game.screen === 'card' ? [] : pictureOfTheLine(player);
+        namesNobody(`run, ${night}`, [...allWords(orders), ...allWords(forTheLine)]);
+        return { night, player: [...toRead(orders), ...notes, ...words], line: toRead(forTheLine) };
+      });
+      for (const side of ['player', 'line']) {
+        const [home, ...others] = seen.map(picture => JSON.stringify(picture[side]));
+        others.forEach((other, i) => {
+          if (other === home) return;
+          const place = `${seen[i + 1].night}, ${side}, ${nights[0].player.game.run.time.toFixed(2)} s`;
+          throw new Error(`${place}: something else than in the woods. ${firstDifference(other, home)}`);
+        });
+      }
+    }
+
+    // But the forest is another one on each of them.
+    const forests = nights.map(({ player }) => {
+      const { orders } = passTime(player, 0.05);
+      return orders.filter(({ name }) => name === 'drawImage').map(({ values: [image] }) => image).join();
+    });
+    same(new Set(forests).size, 3);
+
+    // And when you stop on the title, you hold up what belongs to it: twigs, foam hands or braces.
+    const { canvas, setNight, drawTitle } = await drawing();
+    const held = nights.map(({ night }) => {
+      setNight(night);
+      const orders = ordersFor(canvas, () => drawTitle(3, 'player'));
+      const has = (wanted, ...first) => orders.some(({ name, values }) => {
+        return name === wanted && first.every((value, i) => values[i] === value);
+      });
+      const shows = [has('ellipse', 0, 0, 4.4, 8), has('roundRect', -12, -21), has('bezierCurveTo')];
+      return [night, ...shows, has('fillStyle', '#19C79C'), has('fillStyle', '#00AEEF'), has('strokeStyle', '#FCF84A')];
+    });
+    same(held, [
+      ['home', true, false, false, true, false, false],
+      ['cloud9', false, true, false, false, true, false],
+      ['jetbrains', false, false, true, false, false, true],
+    ]);
+    for (const { player } of nights) {
+      same([player.game.screen, player.game.errors], ['card', 0]);
+      player.frameElement.remove();
+    }
+  },
+
+  async 'Every run is on the next night, or always on the one that is on'() {
+    const nightsOf = async (address, stored) => {
+      const page = await openPage(address, { stored });
+      const nights = [page.game.night];
+      for (let runs = 0; runs < 4; runs++) {
+        startRun(page);
+
+        // The old photos on his string are of the same night, also if the run before was on another one.
+        passTime(page, 0.05);
+        const years = allWords(page.drawn).filter(word => /^\d{4}$/.test(word)).slice(0, 1).join();
+        nights.push(`${page.game.night} ${years}`);
+        release(page);
+        passTime(page, 15.2);
+        same(page.game.screen, 'show');
+      }
+      same(page.game.errors, 0);
+      page.frameElement.remove();
+      return nights;
+    };
+    const [stands, code, woods] = ['cloud9 2013', 'jetbrains 1970', 'home 1958'];
+    same(await nightsOf('index.html'), ['cloud9', stands, code, woods, stands]);
+    same(await nightsOf('index.html?night=jetbrains'), ['jetbrains', code, code, code, code]);
+    const key = 'unreadable nights';
+    same(await nightsOf('index.html', { [key]: '["home","cloud9"]' }), ['cloud9', stands, woods, stands, woods]);
+    same(await nightsOf('index.html', { [key]: '["home"]' }), ['home', woods, woods, woods, woods]);
+    for (const nothing of ['[]', '{', '["moon"]', 'null', '7']) {
+      const page = await openPage('index.html', { stored: { [key]: nothing } });
+      same([nothing, page.game.night, page.game.errors], [nothing, 'cloud9', 0]);
+      page.frameElement.remove();
+    }
+    same(await nightsOf('index.html', null), ['cloud9', stands, code, woods, stands]);
+
+    // From the card too, and the line goes along.
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    startRun(player);
+    while (player.game.screen !== 'card') passTogether([player, line], 0.05);
+    passTogether([player, line], 1.5);
+    same([player.game.night, line.game.night], ['cloud9', 'cloud9']);
+    startRun(player);
+    passTogether([player, line], 0.05);
+    same([player.game.night, line.game.night], ['jetbrains', 'jetbrains']);
+    player.frameElement.remove();
+    line.frameElement.remove();
+  },
+
+  async '"Slower" and "Less motion" can be reached on the title and in the piece'() {
+    const page = await openPage();
+    const { document: { body }, game } = page;
+    const [slow, calm] = ['#slow', '#calm'].map(name => page.document.querySelector(name));
+    const pressed = () => [slow, calm].map(button => button.getAttribute('aria-pressed'));
+    const until = async part => {
+      for (let pictures = 0; pictures < 400; pictures++) {
+        const picture = passTime(page, 0.05);
+        if (await partOfTheShow(picture) === part) return picture;
+      }
+      throw new Error(`There is no ${part}`);
+    };
+    for (const part of ['title', 'joke', 'piece']) {
+      await until(part);
+      const places = [slow, calm].map(button => {
+        const { left, top, right, bottom, height } = button.getBoundingClientRect();
+        const place = `${part}, ${button.textContent}`;
+        const inside = left >= 0 && top >= 0 && right <= page.innerWidth && bottom <= page.innerHeight;
+        same([place, button.checkVisibility(), inside, height >= 24], [place, true, true, true]);
+
+        // Nothing else lies over it.
+        const middle = page.document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        same([place, middle === button], [place, true]);
+        return { left, top, right, bottom };
+      });
+
+      // Less than a pixel of empty edge doesn't matter.
+      const [one, other] = places;
+      const footer = page.document.querySelector('footer');
+      same([part, footer.checkVisibility()], [part, part !== 'piece']);
+      if (one.right > other.left && one.bottom > other.top + 1) throw new Error(`${part}: they overlap`);
+
+      // With the keyboard: Tab goes to everything that has a place in its order, and the browser presses the button.
+      for (const button of [slow, calm]) {
+        button.focus();
+        same([part, button.tabIndex, page.document.activeElement === button], [part, 0, true]);
+        for (const code of ['Space', 'Enter']) {
+          same([part, code, press(page, code).defaultPrevented], [part, code, false]);
+          press(page, code, false);
+          passTime(page, 0.05);
+          same([part, code, game.screen, game.run], [part, code, 'show', null]);
+        }
+      }
+    }
+
+    // "Slower" changes the speed of the piece and nothing about where it is. His photo says so too.
+    slow.click();
+    same([game.slow, game.calm, ...pressed()], [true, false, 'true', 'false']);
+    let pieces = 0;
+    let strokes = 0;
+    await until('joke');
+    for (let picture = await until('piece'); await partOfTheShow(picture) === 'piece'; pieces++) {
+      const digits = picture.orders.filter(({ name, values: [value] }) => name === 'strokeStyle' && value === orange);
+      strokes = Math.max(strokes, digits.length);
+      picture = passTime(page, 0.05);
+    }
+    same(strokes, 42);
+    if (Math.abs(pieces / 20 - 5.86 / 0.7) > 0.2) throw new Error(`A slow piece takes ${pieces / 20} s`);
+
+    // "Less motion" shows the title and nothing else.
+    await until('piece');
+    calm.click();
+    same([game.slow, game.calm, ...pressed()], [true, true, 'true', 'true']);
+    const still = passTime(page, 0.05);
+    same([await partOfTheShow(still), inWords(passTime(page, 1).orders) === inWords(still.orders)], ['title', true]);
+    calm.click();
+    same([game.calm, ...pressed()], [false, 'true', 'false']);
+    await until('piece');
+    await until('joke');
+    calm.click();
+    calm.focus();
+
+    // Both hold for the whole run, and the next visitor finds them off.
+    press(page, 'ArrowRight');
+    passTime(page, 4);
+    same([game.screen, game.slow, game.calm, page.document.activeElement === body], ['run', true, true, true]);
+    same([slow, calm].map(button => button.checkVisibility()), [false, false]);
+    press(page, 'ArrowRight', false);
+    passTime(page, 15.2);
+    same([game.screen, game.slow, game.calm, ...pressed(), game.errors], ['show', false, false, 'false', 'false', 0]);
+    page.frameElement.remove();
+
+    const line = await openPage('index.html?line');
+    const there = [...line.document.querySelectorAll('button')].filter(button => button.checkVisibility());
+    same(there.length, 0);
+    line.frameElement.remove();
+  },
+
+  async "The system's setting for less motion counts from the first picture"() {
+    let letRulesCome;
+    const rulesCome = new Promise(done => { letRulesCome = done; });
+    const page = await openFrame('index.html', { rulesCome, lessMotion: true });
+    const first = inWords(passTime(page, 0.02).orders);
+    const button = page.document.querySelector('#calm');
+    same([page.game.calm, button.getAttribute('aria-pressed')], [true, 'true']);
+    letRulesCome();
+    await (await page.use('rules.js')).ready();
+    for (const seconds of [1, 30]) {
+      const later = inWords(passTime(page, seconds).orders);
+      if (later !== first) throw new Error(`After ${seconds} s something has moved. ${firstDifference(later, first)}`);
+    }
+    same(page.game.night, 'cloud9');
+
+    // The next visitor gets what the system says again, and not what the last one has chosen.
+    button.click();
+    same(page.game.calm, false);
+    startRun(page);
+
+    // In the middle of a run nothing changes, or the line would see another one.
+    page.setLessMotion(false);
+    page.setLessMotion(true);
+    same(page.game.calm, false);
+    release(page);
+    passTime(page, 15.2);
+    same([page.game.screen, page.game.calm], ['show', true]);
+    page.setLessMotion(false);
+    same([page.game.calm, button.getAttribute('aria-pressed')], [false, 'false']);
+    const [one, other] = [0.5, 1].map(seconds => inWords(passTime(page, seconds).orders));
+    same([one === other, page.game.errors], [false, 0]);
+    page.frameElement.remove();
+  },
+
+  async 'With less motion nothing jumps, grows or turns'() {
+    const { recorded, numbers: { half } } = await rulesAndRuns();
+    const life = 2 * half * 0.92;
+    const player = await openPage();
+    const line = await openPage('index.html?line');
+    const kinds = new Set();
+    for (const file of [recorded[12], recorded[37]]) {
+      player.document.querySelector('#calm').click();
+      startRun(player);
+      while (player.game.screen !== 'card') {
+        holdAsRecorded(player, file);
+        const pictures = passTogether([player, line], 0.05);
+        const { run, scene, screen } = player.game;
+        const place = `${file.name}, ${screen}, ${run.time.toFixed(2)} s`;
+        sameRun(place, player, line, pictures[1]);
+        if (screen === 'card') break;
+        kinds.add(scene.landed?.kind);
+        for (const { orders } of pictures) standsStill(place, orders, life);
+      }
+
+      // The switch is only on the show.
+      release(player);
+      passTogether([player, line], 25.1);
+    }
+    for (const kind of ['test', 'read', 'unread', 'none']) same([kind, kinds.has(kind)], [kind, true]);
+    same([player.game.errors, line.game.errors], [0, 0]);
+    player.frameElement.remove();
+    line.frameElement.remove();
   },
 
   async 'A run goes from the count to the points, in 60 seconds at most'() {
@@ -265,6 +743,9 @@ const checks = {
     const seen = {};
     for (const file of [recorded[0], recorded[12], recorded[37]]) {
       startRun(page);
+
+      // What you read and hear is the same with less motion.
+      if (file === recorded[12]) page.document.querySelector('#calm').click();
       const { run, scene } = page.game;
       let named = null;
       let checked = 0;
@@ -523,9 +1004,11 @@ const checks = {
       same(page.game.screen, 'show');
     }
 
-    // The unseen run while loading, and two for each run: its own and that of the look back.
-    same(page.runs.length, 5);
-    for (const run of page.runs) await isDropped(page, run);
+    // The unseen one while loading, and two for each run: its own and that of the look back. The show has some too, and
+    // the one it will show next is still there.
+    if (page.runs.length < 5) throw new Error(`Only ${page.runs.length} runs`);
+    const kept = await runsKept(page);
+    if (kept > 1) throw new Error(`C# still has ${kept} runs`);
     page.frameElement.remove();
   },
 
@@ -822,8 +1305,8 @@ const checks = {
     const missing = [];
     for (const { name } of [{ name: 'index.html' }, ...performance.getEntriesByType('resource')]) {
       // Nobody needs these offline: the service worker, its list, and the copies that the check above has asked for.
-      // The second window is the same page, and the service worker gives every window index.html.
-      if (/service-worker(-assets)?\.js$|\?(check|line)$/.test(name)) continue;
+      // The second window and a night of its own are the same page: the service worker gives each of them index.html.
+      if (/service-worker(-assets)?\.js$|\?(check|line|(line&)?night=\w+)$/.test(name)) continue;
       if (!await caches.match(name, { cacheName: `offline-cache-${game.build}` })) missing.push(name);
     }
     if (missing.length) throw new Error(`Not stored: ${missing.join(', ')}`);
@@ -1162,6 +1645,27 @@ function standInChannel(page) {
   };
 }
 
+/** What the system and the staff have set. Otherwise the checks would go by what this computer happens to have. */
+function standInSettings(page, { lessMotion = false, stored = {} }) {
+  const settings = new page.EventTarget();
+  const reduces = query => lessMotion && /prefers-reduced-motion: *reduce/.test(query);
+  page.matchMedia = media => ({
+    media,
+    get matches() { return reduces(media); },
+    addEventListener: (...given) => settings.addEventListener(...given),
+  });
+  page.setLessMotion = on => {
+    lessMotion = on;
+    settings.dispatchEvent(new page.MediaQueryListEvent('change', { matches: on }));
+  };
+  Object.defineProperty(page, 'localStorage', {
+    get() {
+      if (!stored) throw new Error('This browser keeps nothing');
+      return { getItem: name => stored[name] ?? null };
+    },
+  });
+}
+
 /** Every run that a page has asked C# for, also those that window.game doesn't show. */
 function rememberRuns(page) {
   page.runs = [];
@@ -1195,9 +1699,9 @@ function standInClock(page) {
 
 /**
  * The page as a visitor opens it, in a frame. It is there as soon as its first screen is. C# may still be starting, and
- * what it is made of can be held back until a check lets it come.
+ * what it is made of can be held back until `rulesCome`. `settings` are those of standInSettings().
  */
-async function openFrame(address, rulesCome) {
+async function openFrame(address, { rulesCome, ...settings } = {}) {
   const frame = document.createElement('iframe');
   Object.assign(frame, { src: address, width: 1280, height: 720 });
   let page;
@@ -1208,6 +1712,7 @@ async function openFrame(address, rulesCome) {
     standIns(page);
     standInClock(page);
     standInChannel(page);
+    standInSettings(page, settings);
     rememberRuns(page);
 
     // Its own copy of each module, the one that the page uses.
@@ -1230,8 +1735,8 @@ async function openFrame(address, rulesCome) {
 }
 
 /** The same, and the rules are there. With ?line it is the window for the people in line. */
-async function openPage(address = 'index.html') {
-  const page = await openFrame(address);
+async function openPage(address = 'index.html', settings) {
+  const page = await openFrame(address, settings);
   page.look = await page.use('look.js');
   await (await page.use('rules.js')).ready();
   passTime(page, 0.05);
@@ -1279,7 +1784,7 @@ function pageInWords({ document: { documentElement } }) {
 /** The same moment as the line sees it. */
 function pictureOfTheLine(page) {
   page.drawn.length = 0;
-  page.look.drawRun(page.game.scene, 'line', { pace: page.game.slow ? 0.7 : 1 });
+  page.look.drawRun(page.game.scene, 'line', { pace: page.game.slow ? 0.7 : 1, calm: page.game.calm });
   return page.drawn.filter(({ canvas }) => canvas.isConnected);
 }
 
@@ -1309,7 +1814,7 @@ function startRun(page) {
 
 /** The line stands where the player stands. Only during the look back it doesn't know yet that the shot has landed. */
 function sameRun(place, player, line, picture) {
-  const { screen, run, slow, night } = player.game;
+  const { screen, run, slow, calm, night } = player.game;
   if (screen === 'look back') {
     const { shots, shot } = line.game.run;
     const sameButForTheShot = ['run', run.shots.length - 1, run.shots.at(-1).time];
@@ -1317,7 +1822,8 @@ function sameRun(place, player, line, picture) {
     return;
   }
   const inNumbers = ({ time, x, key, points, shots }) => [place, time, x, key, points, shots.length];
-  same([...inNumbers(line.game.run), line.game.slow, line.game.night], [...inNumbers(run), slow, night]);
+  const settings = [line.game.slow, line.game.calm, line.game.night];
+  same([...inNumbers(line.game.run), ...settings], [...inNumbers(run), slow, calm, night]);
   same([place, line.game.screen], [place, screen]);
   if (screen === 'card') return;
   const [seen, wanted] = [picture.orders, pictureOfTheLine(player)].map(inWords);
@@ -1393,6 +1899,131 @@ async function checkLookBack(page, place, shot, howLongAgo, wait) {
   if (shot !== run.shots.at(-1)) throw new Error(`${place}: another shot has landed`);
 }
 
+/** Which part of the show this is, by what stands on it. Null for the moment in which his board is closed. */
+async function partOfTheShow({ orders }) {
+  if (await hasTape(orders, 'UNREADABLE', 104)) return 'title';
+  if (await hasTape(orders, 'UNREADABLE', 42)) return 'piece';
+  return await hasTape(orders, 'HOLD STILL', 96) || photosIn(orders).length ? 'joke' : null;
+}
+
+/** Where the trees and all photos are, and what is on them. */
+function copiesIn({ orders }) {
+  return inWords(orders.filter(({ name }) => name === 'drawImage'));
+}
+
+/** You on the title: where you are, which way you look, and where your two feet are on the stage. */
+function yourFeet(orders) {
+  const isFoot = ({ name, values: [, , w, h] }) => name === 'ellipse' && w === 20 && h === 7.4;
+  const feet = orders.flatMap((order, i) => {
+    if (!isFoot(order)) return [];
+    const { at } = orders.slice(i).find(({ name }) => name === 'fill');
+    const [x, y] = order.values;
+    return { x: (at.a * x + at.c * y + at.e) * 1.25, y: at.b * x + at.d * y + at.f, dir: Math.sign(at.a) };
+  });
+  const [x] = orders.find(({ name, values: [, y] }) => name === 'translate' && y === 872).values;
+  return { x, dir: feet[0].dir, feet };
+}
+
+/** Every word of a picture, also those on copies that were copied onto it. */
+function allWords(orders) {
+  return allIn(orders).filter(({ name }) => name === 'fillText').map(({ values: [word] }) => word);
+}
+
+function wordsOn(copied) {
+  return allWords(copied).join(' ');
+}
+
+/** What HTML shows, and what a screen reader reads out. */
+function wordsOfThePage({ document: { title, body } }) {
+  const named = [...body.querySelectorAll('*')].flatMap(({ title: tip, ariaLabel, alt }) => [tip, ariaLabel, alt]);
+  return [title, body.innerText, ...named].filter(Boolean);
+}
+
+function namesNobody(place, words) {
+  const names = /cloud ?9|jet ?brains|riot|valorant|league of|ghost|scout report/i;
+  const strange = words.filter(word => names.test(word));
+  if (strange.length) throw new Error(`${place}: ${strange[0]}`);
+}
+
+/**
+ * What has to be read, with its place and size: all words, his large photo, and everything in ink, red or orange. In
+ * these are the ring, the letters of tape and the date, and nothing that belongs to a night.
+ */
+function toRead(orders) {
+  const read = [];
+  const colours = ['#17131A', '#FF1F1F', orange];
+  const before = [];
+  let now = {};
+  let path = [];
+  for (const { name, values, at } of orders) {
+    if (name === 'save') before.push({ ...now });
+    else if (name === 'restore') now = before.pop() ?? {};
+    else if (name === 'beginPath') path = [];
+    else if (/^(fillStyle|strokeStyle|lineWidth|font|textAlign)$/.test(name)) now[name] = values[0];
+    else if (/^(moveTo|lineTo|arc|ellipse|rect|roundRect|quadraticCurveTo)$/.test(name)) path.push([name, ...values]);
+    if (!/^(fill|stroke|fillText)$/.test(name)) continue;
+    const place = [at.a, at.b, at.c, at.d, at.e, at.f];
+    const { fillStyle, strokeStyle, lineWidth, font, textAlign } = now;
+    if (name === 'fillText') read.push([...values, fillStyle, font, textAlign, place]);
+    else if (name === 'fill' && colours.includes(fillStyle)) read.push([fillStyle, path, place]);
+    else if (name === 'stroke' && colours.includes(strokeStyle)) read.push([strokeStyle, lineWidth, path, place]);
+  }
+  for (const photo of photosIn(orders)) read.push([photo.width, photo.middle, ...allWords(photo.copied)]);
+  return read;
+}
+
+/** With less motion, for both sides. What he counts and what runs out may move, and the picture goes along with you. */
+function standsStill(place, orders, life) {
+  // His feet are where they are at rest, and his body isn't leaning.
+  for (const foot of [[604, 724], [996, 724], [800, 690]]) {
+    const stands = orders.some(({ name, values }) => name === 'lineTo' && `${values}` === `${foot}`);
+    if (!stands) throw new Error(`${place}: no foot at ${foot}`);
+  }
+
+  // His body only goes up when he holds up a photo, and nothing of him is turned. No burst comes out of his lamp.
+  const turns = orders.findIndex(({ name, values }) => name === 'translate' && `${values}` === '800,316');
+  const body = orders[turns - 1].values;
+  const isUp = body[1] === -44;
+  const angle = orders[turns + 1].values[0];
+  const burst = orders.some(({ name, values: [value] }) => name === 'fillStyle' && /0\.35 rgb\(255/.test(value));
+  same([place, ...body, angle, burst], [place, 0, isUp ? -44 : 0, 0, false]);
+
+  // The ring at your feet stays as wide as it is.
+  const rings = orders.filter(({ name, values: [, y, w] }) => name === 'ellipse' && y === 746 && w !== 120);
+  same([place, rings.length], [place, 0]);
+
+  // Nothing has another size for a moment. A letter of READ that isn't there yet has none at all.
+  const sizes = new Set(orders.filter(({ name }) => name === 'scale').flatMap(({ values }) => values.map(Math.abs)));
+  const strange = [...sizes].filter(size => ![0, 1, 1.8, 0.86].includes(size));
+  same([place, ...strange], [place]);
+
+  // The photos on the string don't swing.
+  orders.forEach(({ name, values: [x] }, i) => {
+    if (name !== 'translate' || ![62, 160, 258, 356, 454, 1090, 1188, 1286, 1384, 1482].includes(x)) return;
+    const fiftieths = orders[i + 1].values[0] * 50;
+    if (orders[i + 1].name === 'rotate') same([place, x, Math.abs(fiftieths % 1) < 1e-9], [place, x, true]);
+  });
+
+  // Both rows of trees are moved by the same.
+  const rows = orders.filter(({ name, values: [, , , w, h] }) => name === 'drawImage' && w === 1600 && h < 900);
+  const places = rows.map(({ values: [, x] }) => x);
+  const [far, near] = [places.slice(0, places.length / 2), places.slice(places.length / 2)];
+  same([place, rows.length > 0, ...far], [place, true, ...near]);
+  same([place, rows.filter(({ values: [, , y] }) => y !== 320 && y !== 40).length], [place, 0]);
+
+  // His picture has its full size at once, and it lies straight.
+  for (const { width, turned } of photosIn(orders)) {
+    const fits = [life, 472].some(wanted => Math.abs(width - wanted) < 0.1);
+    if (!fits || turned) throw new Error(`${place}: a photo is ${width} wide${turned ? ' and turned' : ''}`);
+  }
+
+  // You stand on the ground, as large as always.
+  const ground = orders.findIndex(({ name, values: [, y] }) => name === 'translate' && y === 740);
+  const isThere = orders.some(({ values: [value] }) => value === yourFur);
+  if (!isThere) return;
+  same([place, ground >= 0, orders[ground + 1]?.values.map(Math.abs)], [place, true, [1.8, 1.8]]);
+}
+
 /** C# would keep every run of the day. */
 async function isDropped(page, run) {
   const { step } = await page.use('rules.js');
@@ -1402,6 +2033,19 @@ async function isDropped(page, run) {
     return;
   }
   throw new Error('C# still has a run that is over');
+}
+
+/** How many of all its runs C# still has. */
+async function runsKept(page) {
+  const { step } = await page.use('rules.js');
+  return page.runs.filter(run => {
+    try {
+      step(run, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }).length;
 }
 
 /** The key of a recorded run that belongs to the next step. */
@@ -1470,12 +2114,16 @@ const lightFace = '#EDECE8';
 const darkFace = '#55535A';
 
 /** While the ring runs: it closes in around your feet, and his sign says what belongs to this shot. */
-function checkWarning(place, { orders, words }, { run, scene }, { wait, length, tests }) {
+function checkWarning(place, { orders, words }, { run, scene, calm }, { wait, length, tests }) {
   const warned = run.time - run.shot.time;
   const you = 800 + (run.x - scene.view) * 0.92;
-  const width = 56 + 170 * (1 - warned / wait);
-  const ring = orders.find(({ name, values: [x, y, w] }) => {
-    return name === 'ellipse' && y === 746 && Math.abs(x - you) < 0.01 && w > width - 1 && w < width + 41;
+
+  // With less motion it stays as wide as it is, and the red on it runs out.
+  const left = 1 - warned / wait;
+  const width = calm ? 120 : 56 + 170 * left;
+  const ring = orders.find(({ name, values: [x, y, w, , , from, to] }) => {
+    const closes = calm ? Math.abs(to - from - 2 * Math.PI * left) < 0.01 : w < width + 41;
+    return name === 'ellipse' && y === 746 && Math.abs(x - you) < 0.01 && w > width - 1 && closes;
   });
   if (!ring) throw new Error(`${place}: no ring at your feet`);
 
@@ -1589,6 +2237,7 @@ function photosIn(orders) {
     .map(({ canvas, values: [, x, y, w, h], at, copied }) => ({
       width: w * Math.hypot(at.a, at.b) * 1600 / canvas.width,
       middle: (at.a * (x + w / 2) + at.c * (y + h / 2) + at.e) * 1600 / canvas.width,
+      turned: at.b !== 0,
       copied,
     }))
     .filter(({ width }) => width > 100);

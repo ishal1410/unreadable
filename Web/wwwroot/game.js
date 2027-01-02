@@ -1,10 +1,14 @@
-// A run for the player: the keys, the clock, the screens, and when something is heard. And the same run in a second
-// window for the line, which plays the same keys. The rules are in C#, and what it looks and sounds like is in look.js.
+// A run for the player: the keys, the clock, the screens, and when something is heard. The show while nobody plays. And
+// the same in a second window for the line, which plays the same keys. The rules are in C#, and what it looks and
+// sounds like is in look.js.
 //
 // Nothing in the player's window may depend on what he expects before a shot has landed. The player could see or hear
 // it.
 import { ready, numbers, newRun, step, drop, memory, oneStep } from './rules.js';
-import { stage, setNight, newScene, moveScene, drawRun, drawTitle, drawCard, wakeSound, play } from './look.js';
+import {
+  stage, nightNames, setNight, newScene, moveScene, drawRun, drawTitle, drawHoldStill, drawCard,
+  titleLength, jokeLength, flashAt, wakeSound, play,
+} from './look.js';
 
 /** A run begins this long before 0, for the 3, 2, 1. */
 const countStart = -2.4;
@@ -12,10 +16,41 @@ const countStart = -2.4;
 /** However long the browser was away, no more than this counts between two pictures. */
 const longestGap = 0.05;
 
+/**
+ * The show plays these in turn. Each is a recorded run, of which only the steps from `from` to `to` are seen. Its keys
+ * are pairs: from this step on, this key is down.
+ */
+const pieces = [
+  {
+    from: 2800,
+    to: 3502,
+    keys: [
+      [1, 1], [162, 0], [900, 1], [1054, 0], [1201, 1], [1553, 0], [1711, -1], [1891, 0], [2725, -1], [2898, 0],
+      [3113, 1],
+    ],
+  },
+  { from: 3113, to: 3816, keys: [[1, 1], [329, 0], [1226, 1], [1838, -1], [2688, 1], [3064, 0], [3426, 1]] },
+  {
+    from: 3230,
+    to: 3933,
+    keys: [
+      [1, 1], [300, 0], [486, 1], [681, 0], [1182, -1], [1345, 0], [1531, -1], [1698, 1], [1870, 0], [2505, 1],
+      [2669, 0], [3171, -1], [3309, 0], [3741, 1],
+    ],
+  },
+];
+
+/** The steps before `from` take too long for one picture. */
+const stepsPerPicture = 100;
+
 const ways = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 };
 
 const canvas = document.querySelector('canvas');
 const slowButton = document.querySelector('#slow');
+const calmButton = document.querySelector('#calm');
+
+/** What the system says about motion. */
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Whose window this is: 'player' or 'line'. */
 const { side } = document.documentElement.dataset;
@@ -27,11 +62,24 @@ const channel = new BroadcastChannel('unreadable');
 /** 'show', 'count', 'run', 'look back' or 'card', and for how many seconds it has been there. */
 let screen, shown;
 
+/**
+ * Where the show is: 'title', 'piece' or 'joke', for how many seconds, and which of the pieces is on or comes next.
+ * `far` is how far the trees have moved on the title and in the joke. The title `closes` if the piece can follow.
+ */
+const show = { part: 'title', seconds: 0, piece: 0, far: 0, closes: false };
+
+/** The scene of that piece, and how many of its steps it has played. Null until it gets prepared. */
+let piece = null;
+
 let night;
 let run = null;
 let scene = null;
 let slow = false;
+let calm = false;
 let errors = 0;
+
+/** Somebody plays with a finger, so the two keys mean nothing. */
+let touch = matchMedia('(pointer: coarse)').matches;
 
 /** The keys that are down, in the order in which they went down. In the player's window only those of the four. */
 let down = [];
@@ -80,6 +128,7 @@ window.game = {
   get run() { return run; },
   get scene() { return scene; },
   get slow() { return slow; },
+  get calm() { return calm; },
   get night() { return night; },
   get errors() { return errors; },
   build: undefined,
@@ -92,12 +141,22 @@ addEventListener('keyup', ({ code }) => keyUp(code));
 addEventListener('blur', letGo);
 addEventListener('pagehide', letGo);
 document.addEventListener('visibilitychange', () => { wasHidden ||= !document.hidden; });
-slowButton.addEventListener('click', () => setSlow(!slow));
+addEventListener('pointerdown', ({ pointerType }) => { touch = pointerType === 'touch'; });
+slowButton.addEventListener('click', () => {
+  setSlow(!slow);
+  tellScreen();
+});
+calmButton.addEventListener('click', () => changeCalm(!calm));
+
+// Both switches hold for a whole run.
+lessMotion.addEventListener('change', () => { if (screen === 'show') changeCalm(lessMotion.matches); });
 channel.addEventListener('message', ({ data }) => forLine ? fromThePlayer(data) : fromTheLine(data));
 
 stage(canvas);
-changeNight('cloud9');
-show('show');
+changeNight(nextNight());
+setCalm(lessMotion.matches);
+showTitle();
+changeScreen('show');
 requestAnimationFrame(picture);
 if (!forLine) wakeSound();
 ready().then(() => { if (forLine) sayHello(); });
@@ -159,18 +218,18 @@ function keyNow() {
 
 // ---- The screens ----
 
-function show(name) {
+function changeScreen(name) {
   screen = name;
   shown = 0;
   document.body.dataset.screen = name;
-  if (!forLine) tellScreen();
+  tellScreen();
 }
 
 function begin() {
   wanted = false;
 
-  // From the card on somebody else may be playing, and the button is only on the title.
-  if (screen !== 'show') setSlow(false);
+  // From the card on somebody else may be playing, and the buttons are only on the show.
+  if (screen === 'card') nextVisitor();
   past = newScene(newRun(countStart));
   pastSteps = 0;
   played = [];
@@ -178,8 +237,9 @@ function begin() {
   owed = 0;
   heard = 0;
 
-  // Otherwise the space bar would still press "Slower".
+  // Otherwise the space bar would still press one of them.
   slowButton.blur();
+  calmButton.blur();
   startRun(countStart);
   tellRun();
 }
@@ -188,15 +248,18 @@ function startRun(startsAt) {
   run = newRun(startsAt);
   scene = newScene(run);
   counted = { pictures: 0, late: 0, slowest: 0 };
-  show('count');
+
+  // The show begins with it when it comes back.
+  showTitle();
+  changeScreen('count');
 }
 
 /** After the steps of a picture or a message. */
 function nextScreen() {
-  if (screen === 'count' && run.time >= 0) show('run');
+  if (screen === 'count' && run.time >= 0) changeScreen('run');
   if (!run.over) return;
   dropRun();
-  show('card');
+  changeScreen('card');
 }
 
 /** Nobody is there any more. */
@@ -204,8 +267,15 @@ function backToTheShow() {
   dropRun();
   run = null;
   scene = null;
+  nextVisitor();
+  changeScreen('show');
+}
+
+/** Nothing of the last one is left. */
+function nextVisitor() {
   setSlow(false);
-  show('show');
+  setCalm(lessMotion.matches);
+  changeNight(nextNight());
 }
 
 /** Dropping one twice does no harm. */
@@ -224,9 +294,126 @@ function changeNight(name) {
   setNight(name);
 }
 
+/** The one after this, if it is on. Round again, and it stays if it is the only one. */
+function nextNight() {
+  const on = nightsThatAreOn();
+  const after = nightNames.indexOf(night) + 1;
+  return [...nightNames.slice(after), ...nightNames.slice(0, after)].find(name => on.includes(name));
+}
+
+/** The address can keep one, and the staff can choose. */
+function nightsThatAreOn() {
+  const kept = new URLSearchParams(location.search).get('night');
+  if (nightNames.includes(kept)) return [kept];
+  try {
+    const chosen = JSON.parse(localStorage.getItem('unreadable nights'));
+    const on = nightNames.filter(name => Array.isArray(chosen) && chosen.includes(name));
+    if (on.length) return on;
+  } catch {
+    // It holds something else, or this browser keeps nothing.
+  }
+  return nightNames;
+}
+
 function setSlow(on) {
   slow = on;
   slowButton.setAttribute('aria-pressed', on);
+}
+
+function setCalm(on) {
+  calm = on;
+  calmButton.setAttribute('aria-pressed', on);
+}
+
+/** With less motion the show is another one, so it begins anew. */
+function changeCalm(on) {
+  if (on === calm) return;
+  setCalm(on);
+  if (screen !== 'show') return;
+  showTitle();
+  tellScreen();
+}
+
+// ---- The show ----
+
+/** From its beginning. If the piece after it is there already, the trees stand where that one begins. */
+function showTitle() {
+  if (show.part === 'piece') endPiece();
+  changePart('title');
+  show.far = pieceIsThere() ? piece.scene.far : 0;
+}
+
+function changePart(name) {
+  show.part = name;
+  show.seconds = 0;
+  document.body.dataset.part = name;
+}
+
+function goOnWithTheShow(seconds) {
+  const before = show.seconds;
+  show.seconds += seconds * (show.part === 'piece' ? pace() : 1);
+  preparePiece();
+
+  // As long as the player's window is there, it says what comes next.
+  if (forLine && silent < 3) return;
+  show.closes = pieceIsThere();
+  if (show.part === 'joke' && before < flashAt && show.seconds >= flashAt) newNightAtTheFlash();
+  if (partIsOver()) nextPart();
+}
+
+/** The title waits for the piece. With less motion there is only the title. */
+function partIsOver() {
+  const { part, seconds } = show;
+  if (part === 'title') return seconds >= titleLength && !calm && pieceIsThere();
+  if (part === 'joke') return seconds >= jokeLength;
+  const { from, to } = pieces[show.piece];
+  return seconds >= (to - from) * oneStep;
+}
+
+function nextPart() {
+  const { part } = show;
+  if (part === 'piece') {
+    show.far = piece.scene.far;
+    endPiece();
+  }
+  changePart({ title: 'piece', piece: 'joke', joke: 'title' }[part]);
+  tellScreen();
+}
+
+function newNightAtTheFlash() {
+  changeNight(nextNight());
+  if (pieceIsThere()) show.far = piece.scene.far;
+  tellScreen();
+}
+
+/** Once it has begun, the next one is next, even if nobody has seen all of it. */
+function endPiece() {
+  dropPiece();
+  show.piece = (show.piece + 1) % pieces.length;
+}
+
+function dropPiece() {
+  if (piece) drop(piece.scene.run);
+  piece = null;
+}
+
+/** Up to its beginning while another part is on, and then up to where it has to be by now. */
+function preparePiece() {
+  if (!numbers || calm) return;
+  piece ??= { scene: newScene(newRun(0)), steps: 0 };
+  for (let n = 0; n < stepsPerPicture && !pieceIsThere(); n++) {
+    piece.steps++;
+    playStep(piece.scene, pieces[show.piece].keys.findLast(([step]) => step <= piece.steps)[1]);
+  }
+}
+
+function pieceIsThere() {
+  return piece?.steps >= stepOfThePiece();
+}
+
+function stepOfThePiece() {
+  const { from, to } = pieces[show.piece];
+  return show.part === 'piece' ? Math.min(from + Math.floor(show.seconds / oneStep), to) : from;
 }
 
 // ---- One picture ----
@@ -238,7 +425,7 @@ function picture(now) {
   const seconds = Math.min(gap, longestGap);
   last = now;
   shown += seconds;
-  if (forLine) keepUp(gap);
+  if (forLine) keepUp(gap, seconds);
   else goOn(seconds);
   tellOnceASecond(gap);
   try {
@@ -257,18 +444,23 @@ function goOn(seconds) {
 
   // Whoever stood still at the end of the run gets as long to read as anybody else. And something may lie on a key.
   if (screen === 'card' && (Math.min(alone, shown) >= 25 || shown >= 90)) backToTheShow();
+  if (screen === 'show') goOnWithTheShow(seconds);
   if (screen === 'show' || screen === 'card') return;
   if (alone >= 15) backToTheShow();
   else playOn(seconds);
 }
 
-/** The line's window. Its steps come with the messages, and here it only notices when there are none. */
-function keepUp(gap) {
+/** The line's window. The steps of a run come with the messages, and here it only notices when there are none. */
+function keepUp(gap, seconds) {
   countPicture(gap * 1000);
 
   // However long this window was hidden: if messages came in that time, the player's is still there.
-  silent = silent === null ? 0 : silent + gap;
+  const told = silent === null;
+  silent = told ? 0 : silent + gap;
   if (silent >= 3 && screen !== 'show') backToTheShow();
+
+  // What it was told is from just now, so the time before that is in it already.
+  else if (screen === 'show') goOnWithTheShow(told ? 0 : seconds);
 }
 
 function countPicture(gap) {
@@ -283,10 +475,20 @@ function countPicture(gap) {
 }
 
 function draw() {
-  if (screen === 'show') drawTitle(shown, side);
-  else if (screen === 'card') drawCard(run.points, shown, scene.far);
-  else if (screen === 'look back') drawRun(past, 'line', { pace: pace(), lookBack: true });
-  else drawRun(scene, side, { pace: pace() });
+  if (screen === 'show') drawShow();
+  else if (screen === 'card') drawCard(run.points, shown, scene.far, calm);
+  else if (screen === 'look back') drawRun(past, 'line', { pace: pace(), calm, lookBack: true });
+  else drawRun(scene, side, { pace: pace(), calm });
+}
+
+function drawShow() {
+  const { part, seconds, far, closes } = show;
+  if (part === 'joke') drawHoldStill(seconds, side, { far, touch });
+  else if (part === 'title') drawTitle(seconds, side, { far, closes, calm, touch });
+  else if (pieceIsThere()) drawRun(piece.scene, 'line', { pace: pace(), calm, show: { side, touch } });
+
+  // The line's window has come in the middle of a piece and isn't that far yet.
+  else drawTitle(titleLength + seconds, side, { far });
 }
 
 function pace() {
@@ -316,7 +518,7 @@ function playOneStep() {
   soundsOfTheCount();
   if (happened === 'warning') soundsOfAWarning(scene);
   if (past && scene.landed?.kind === 'read') {
-    show('look back');
+    changeScreen('look back');
     soundsOfAWarning(past);
   } else if (['in', 'out', 'none'].includes(happened)) soundsOfAShot();
 
@@ -340,7 +542,7 @@ function lookBack() {
   playStep(past, played[pastSteps++]);
   if (pastSteps < played.length - 1) return;
   dropPast();
-  show('run');
+  changeScreen('run');
   soundsOfAShot();
 }
 
@@ -359,7 +561,7 @@ function fromTheLine({ hello, key, down: goesDown, repeat }) {
 
 /** All that the line may know by now. A window that joins plays it in one go. */
 function tellRun() {
-  tell({ run: { startsAt: countStart, night, slow, keys: played.slice(0, told) } });
+  tell({ run: { startsAt: countStart, night, slow, calm, keys: played.slice(0, told) } });
 }
 
 function tellKeys() {
@@ -371,7 +573,8 @@ function tellKeys() {
 }
 
 function tellScreen() {
-  if (screen === 'show' || screen === 'card') tell({ screen: { name: screen, night } });
+  if (forLine) return;
+  if (screen === 'show' || screen === 'card') tell({ screen: { name: screen, night, slow, calm, show } });
 }
 
 function fromThePlayer({ run: begun, keys, screen: other }) {
@@ -398,13 +601,22 @@ function follow(begun) {
   dropRun();
   changeNight(begun.night);
   setSlow(begun.slow);
+  setCalm(begun.calm);
   startRun(begun.startsAt);
   playKeys(begun.keys);
 }
 
 function followToTheShow(other) {
-  changeNight(other.night);
   if (screen !== 'show') backToTheShow();
+  changeNight(other.night);
+  setSlow(other.slow);
+  setCalm(other.calm);
+  const another = other.show.piece !== show.piece;
+  Object.assign(show, other.show);
+  document.body.dataset.part = show.part;
+
+  // It can't go back. If the player's window has lost a moment, it waits.
+  if (another || piece?.steps > stepOfThePiece() + 1 / oneStep) dropPiece();
 }
 
 function playKeys(keys) {

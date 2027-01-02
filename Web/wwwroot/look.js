@@ -47,6 +47,11 @@ const lifeWidth = () => 2 * numbers.half * runScale;
 const heldWidth = 472;
 const hungWidth = 84;
 
+/** For so many seconds the title stays, and HOLD STILL. That one has his flash in it, and there the night changes. */
+export const titleLength = 6;
+export const jokeLength = 3.9;
+export const flashAt = 1.8;
+
 /** A photo needs this long from his hands to its peg. */
 const flightTime = 0.2;
 
@@ -62,9 +67,30 @@ const nights = {
     flies: { w: 22, h: 30, radius: 3 },
     jump: 20,
   },
+  jetbrains: {
+    colours: ['#FCF84A', '#FFFFFF'],
+    grey: '#F2F1ED',
+    tree: linesOfCode,
+    aroundATree: braces,
+    hold: brace,
+    wear: badge,
+    years: ['1970', '1970', '1970', '1970', '1970'],
+    thisYear: '1970',
+    flies: { w: 44, h: 13, radius: 6 },
+    jump: 0,
+  },
+  home: {
+    colours: ['#19C79C', '#19C79C'],
+    grey: '#6E6D6B',
+    tree: pine,
+    hold: twig,
+    years: ['1958', '1967', '1994', '2011', '2019'],
+    flies: { w: 30, h: 30, radius: [2, 26, 2, 26] },
+    jump: 0,
+  },
 };
 
-/** The names of all nights, for the checks. */
+/** The names of all nights, in the order in which they follow each other. */
 export const nightNames = Object.keys(nights);
 
 // ---- The stage ----
@@ -86,7 +112,7 @@ export function stage(given) {
   canvas.addEventListener('contextrestored', () => copies.clear());
 }
 
-/** 'cloud9' is the only night so far. */
+/** One of `nightNames`. It can change at any time, also in the middle of a run. */
 export function setNight(name) {
   if (night === nights[name]) return;
   night = nights[name];
@@ -204,10 +230,13 @@ function oldPegs() {
   return pegPlaces.map((x, i) => ({ x, picture: oldPhoto(i), arrives: -longTime, before: null }));
 }
 
-/** The first five pegs hold pictures of other years. He never got a sharp one. */
+/**
+ * The first five pegs hold pictures of other years. He never got a sharp one. The year depends on the night, and that
+ * can change after the scene was made. So the picture only knows that it's number `old`.
+ */
 function oldPhoto(i) {
-  const words = night.years[i];
-  return words ? { smear: [1, 2, 3, 1, 2][i], dir: i % 2 ? -1 : 1, words } : null;
+  const smear = [1, 2, 3, 1, 2][i];
+  return smear ? { smear, dir: i % 2 ? -1 : 1, old: i } : null;
 }
 
 /** Moves the scene one step. Called once after each step of the run, with what that gave back. */
@@ -396,11 +425,13 @@ function rememberRead(scene) {
 
 /**
  * One whole picture, from the back to the front. `side` is 'player' or 'line', and `pace` is how fast the game runs: 1,
- * or less with "Slower". With `lookBack` the words say how long ago it was, and not how good his guesses are.
+ * or less with "Slower". `calm` is "Less motion". With `lookBack` the words say how long ago it was, and not how good
+ * his guesses are. `show` is for a piece of a recorded run while nobody plays, seen from the line's side: in whose
+ * window it is, and whether somebody plays with a finger.
  */
-export function drawRun(scene, side, { pace = 1, lookBack = false } = {}) {
+export function drawRun(scene, side, { pace = 1, calm = false, lookBack = false, show = null } = {}) {
   startPicture();
-  const now = momentOf(scene, side, pace);
+  const now = momentOf(scene, side, pace, calm);
   const { forLine, warning, mind, landed, kind, age, away, start } = now;
   const read = kind === 'read';
   forest(now);
@@ -420,16 +451,19 @@ export function drawRun(scene, side, { pace = 1, lookBack = false } = {}) {
   if (landed?.shot.points) pointsAndThought(now);
   if (!forLine && (!read || away > 0)) hisSign(now);
   if (forLine && start < 0) hisSignForTheLine(now);
-  pointsAtTheEdge(now);
-  timeAtTheEdge(now);
+  if (show) lowerEdgeOfTheShow(now, show);
+  else {
+    pointsAtTheEdge(now);
+    timeAtTheEdge(now);
+  }
   if (lookBack) howLongAgo(now);
-  else if (forLine) wordsForTheLine(now);
+  else if (forLine) wordsForTheLine(now, show);
   if (read && away < 1) pictureHeHoldsUp(now);
 }
 
 /** The scene, and what follows from it at this very moment for one side. */
-function momentOf(scene, side, pace) {
-  const { run, landed, clock, pegs } = scene;
+function momentOf(scene, side, pace, calm) {
+  const { run, landed, clock, pegs, sky, turns } = scene;
   const { wait, pause, length } = numbers;
   const forLine = side === 'line';
   const warning = run.shot;
@@ -440,9 +474,18 @@ function momentOf(scene, side, pace) {
 
   // Later READs pause the run for a shorter time. Their own clock still runs over the first pause, only faster.
   const readAge = kind === 'read' ? age * pause / landed.pause : longTime;
+
+  // How far it has flown to the string.
+  const flies = kind === 'read' && age >= landed.pause;
+  const flown = flies ? glide(age, landed.pause, landed.pause + flightTime) : 0;
+
+  // With less motion a new colour, a turn and a photo that has just arrived are all long ago.
+  const before = calm && { sky: { ...sky, since: -longTime }, turns: turns.map(turn => ({ ...turn, at: -longTime })) };
   return {
     ...scene,
+    ...before,
     pace,
+    calm,
     forLine,
     warning,
 
@@ -450,13 +493,14 @@ function momentOf(scene, side, pace) {
     mind: forLine && warning && !warning.test ? warning : null,
     warned,
     left: 1 - warned / wait,
-    soon: comes ? run.next - run.time : longTime,
+    soon: comes && !calm ? run.next - run.time : longTime,
     age,
     kind,
     readAge,
-    up: overshoot(readAge, 0.09, 0.36, 1.2),
-    away: kind === 'read' ? glide(age, landed.pause, landed.pause + flightTime) : 0,
-    newest: pegs.find(({ arrives }) => clock >= arrives && clock - arrives < 0.8),
+
+    up: calm ? Number(readAge >= 0.08) : overshoot(readAge, 0.09, 0.36, 1.2),
+    away: calm ? Number(flies) : flown,
+    newest: !calm && pegs.find(({ arrives }) => clock >= arrives && clock - arrives < 0.8),
     place: onStage(run.x, scene),
   };
 }
@@ -466,51 +510,85 @@ function onStage(x, { view }) {
   return 800 + (x - view) * runScale;
 }
 
-function darken({ readAge, away }) {
+function darken({ landed: { pause }, age, readAge }) {
   box(0, 0, wide, high);
-  fill(ink, 0.3 * arrive(readAge, 0.03, 0.12) * (1 - away));
+  fill(ink, 0.3 * arrive(readAge, 0.03, 0.12) * (1 - glide(age, pause, pause + flightTime)));
 }
 
 // ---- The title ----
 // It is there before C# is, so nothing here may ask for `numbers`.
 
-/** What you see until somebody presses a key. `seconds` is how long it has been there, `side` 'player' or 'line'. */
-export function drawTitle(seconds, side) {
+/**
+ * What you see until somebody presses a key. `seconds` is how long it has been there, `side` 'player' or 'line', and
+ * `far` how far the trees have moved. It `closes` at its end if something comes after it. `calm` is "Less motion", and
+ * `touch` is for somebody who plays with a finger.
+ */
+export function drawTitle(seconds, side, { far = 0, closes = false, calm = false, touch = false } = {}) {
   startPicture();
-  const you = youOnTheTitle(seconds % 7);
-  const he = heOnTheTitle(seconds, you.walks);
-  forest({ sky: { colour: 1, since: -longTime }, clock: seconds, far: 0 });
-  stringWithPhotos({ pegs: oldPegs(), clock: seconds });
+  const you = calm ? youInACalmTitle() : youOnTheTitle(seconds);
+  const he = calm ? heInACalmTitle() : heOnTheTitle(seconds, you.pressed);
+  const shut = closes ? glide(seconds, titleLength - 0.12, titleLength) : 0;
+  pinkForest(seconds, far, calm);
   camera(he);
-  pullOpen({ w: 1100, h: 330, y: 408, hands: 560, open: overshoot(seconds, 0, 0.3, 0.9), rise: he.y }, () => {
+  boardOfTheTitle(calm ? 1 : overshoot(seconds, 0, 0.3, 0.9) * (1 - shut), he, () => {
     tape('UNREADABLE', 800 - widthOfTape('UNREADABLE', 104) / 2, 462, 104);
     words('He takes your picture before you get there.', 800, 646, 44, ink, 'center');
     words('Stay blurry for 45 seconds.', 800, 704, 44, ink, 'center');
   });
+  youAndHowToPlay(you, side, touch);
+}
+
+function pinkForest(seconds, far, calm) {
+  forest({ sky: { colour: 1, since: -longTime }, clock: seconds, far, calm });
+  stringWithPhotos({ pegs: oldPegs(), clock: seconds });
+}
+
+function boardOfTheTitle(open, he, writeOnIt) {
+  pullOpen({ w: 1100, h: 330, y: 408, hands: 560, open, rise: he.y }, writeOnIt);
+}
+
+function youAndHowToPlay(you, side, touch) {
   pen.save();
   pen.translate(you.x, 872);
   pen.scale(1.4 * you.dir, 1.4);
   bigfoot(you, yourColours());
   pen.restore();
   if (side === 'line') words("Who's next?", 800, 848, 60, white, 'center');
-  else drawKeys('Press ◀ or ▶ to run. Let go to stop.', 800, 838, 40, you.walks ? you.dir : 0, 'center');
+  else if (touch) words('Hold left or right to run. Let go to stop.', 800, 838, 40, white, 'center');
+  else drawKeys('Press ◀ or ▶ to run. Let go to stop.', 800, 838, 40, you.pressed, 'center');
 }
 
 /** Left, a stop, and back to the right, over and over. */
-function youOnTheTitle(time) {
+function youOnTheTitle(seconds) {
+  const round = 7;
   const turns = 2.6;
   const leaves = 4.4;
+  const time = seconds % round;
   const walks = time < turns || time >= leaves;
-  const way = 90 * Math.min(time, turns, 7 - Math.max(time, leaves));
+  const dir = time < leaves ? -1 : 1;
+
+  // How far you have come from the right edge, and how far you have walked, the way back and the rounds before too. By
+  // the first one alone your legs would run backwards on the way back.
+  const away = 90 * Math.min(time, turns, round - Math.max(time, leaves));
+  const before = 2 * 90 * turns * Math.floor(seconds / round);
+  const walked = before + (time < leaves ? away : 2 * 90 * turns - away);
   return {
-    x: 1500 - way,
-    dir: time < leaves ? -1 : 1,
-    walks,
+    x: 1500 - away,
+    dir,
+    pressed: walks ? dir : 0,
     pose: walks ? 'running' : 'standing',
-    stride: Math.PI / 2 + 0.032 * way,
+    stride: Math.PI / 2 + 0.032 * walked,
     up: overshoot(time - turns, 0, 0.16, 2),
     face: walks ? 'grins' : 'looks',
   };
+}
+
+function youInACalmTitle() {
+  return { x: 1500, dir: 1, pressed: 0, pose: 'running', face: 'grins' };
+}
+
+function heInACalmTitle() {
+  return { ...atRest(), y: -14, warns: true, left: 1, gaze: [0, 8] };
 }
 
 function heOnTheTitle(seconds, youWalk) {
@@ -525,18 +603,71 @@ function heOnTheTitle(seconds, youWalk) {
   };
 }
 
+// ---- HOLD STILL ----
+// His joke between two nights: he turns to the people in front of him and takes their picture. It's blurry too.
+
+/** `seconds` goes up to `jokeLength`, and the rest is as on the title. */
+export function drawHoldStill(seconds, side, { far = 0, touch = false } = {}) {
+  startPicture();
+  const shot = seconds - flashAt;
+  const he = heWithThePeople(seconds, shot);
+  pinkForest(seconds, far);
+  camera(he);
+  boardOfTheTitle(overshoot(seconds, 0, 0.3, 0.9) * (1 - share(shot, 0, 0.06)), he, () => {
+    tape('HOLD STILL', 800 - widthOfTape('HOLD STILL', 96) / 2, 525, 96);
+  });
+  pictureOfThePeople(seconds, shot, he);
+  youAndHowToPlay(youOnTheTitle(seconds), side, touch);
+}
+
+function heWithThePeople(seconds, shot) {
+  const waits = shot < 0;
+  const { y, arm } = heOnTheTitle(seconds);
+  return {
+    ...atRest(),
+    y: y - 22 * fade(shot, 0.24) + 9 * swell(shot - 0.02, 0.1),
+    arm: arm - 0.3 * fade(shot, 0.3),
+    warns: waits,
+    left: 1 - seconds / flashAt,
+    snap: fade(seconds, 0.28),
+    charge: waits ? seconds / flashAt : 0,
+    flash: !waits && shot < 0.13 ? 1.15 - shot / 0.16 : 0,
+    pressed: !waits && shot < 0.16,
+    gaze: [0, 8],
+    pupil: waits ? between(27, 40, seconds / flashAt) : 30,
+    lid: shot < 0.5 ? 0 : 0.18,
+  };
+}
+
+function pictureOfThePeople(seconds, shot, he) {
+  const up = overshoot(shot, 0.06, 0.34, 1.3) * (1 - glide(seconds, jokeLength - 0.14, jokeLength));
+  if (up <= 0.02) return;
+  const w = between(120, 356, up);
+  const held = { left: 800 - w / 2, right: 800 + w / 2, y: 510, rise: he.y, reach: 1 };
+  arms(held);
+  pen.save();
+  pen.translate(800, 500);
+  pen.rotate(-0.03 * up);
+  photo({ smear: 2, dir: 1, words: night.thisYear ?? `${new Date().getFullYear()}` }, heldWidth, w);
+  pen.restore();
+  gloves(held);
+}
+
 // ---- The card ----
 
 /** So far only the points. `seconds` is how long it has been there, and `far` the scene's, where the run has ended. */
-export function drawCard(points, seconds, far) {
+export function drawCard(points, shown, far, calm = false) {
   startPicture();
+
+  // After 9 s everything on the card has come to rest.
+  const seconds = calm ? 9 : shown;
   const he = heOnTheCard(seconds);
-  forest({ sky: { colour: 2, since: -longTime }, clock: seconds, far });
+  forest({ sky: { colour: 2, since: -longTime }, clock: seconds, far, calm });
   stringWithPhotos({ pegs: [], clock: seconds });
   camera(he);
   pullOpen({ w: 1160, h: 616, y: 232, open: overshoot(seconds, 0, 0.3, 0.8), rise: he.y }, () => {
-    const shown = Math.round(points * arrive(seconds, 0.5, 1.3));
-    words(shown.toLocaleString('en-US'), 1336, 466, 68, ink, 'right');
+    const counted = Math.round(points * arrive(seconds, 0.5, 1.3));
+    words(counted.toLocaleString('en-US'), 1336, 466, 68, ink, 'right');
   });
 }
 
@@ -561,6 +692,15 @@ function atRest() {
 
 /** Everything the camera is drawn from. At rest all of it is 0, but for the size of his pupil. */
 function howHeStands(now) {
+  const he = howHeMoves(now);
+  if (!now.calm) return he;
+
+  // He glides. What he counts and where he looks stays.
+  const { charge, pupil, tilt } = he;
+  return { ...he, ...atRest(), y: rise(now), charge, pupil, tilt, flash: 0, smokes: false };
+}
+
+function howHeMoves(now) {
   const { feet, far, lean, arm, warning, warned, left, kind, age } = now;
   const gaveUp = kind === 'none';
   const took = kind && !gaveUp;
@@ -590,7 +730,7 @@ function howHeStands(now) {
 /** How far his body is down, or up if it's under 0. His hands go along with it, and with the steps they don't. */
 function rise(now) {
   const held = now.kind === 'read' ? -44 * now.up * (1 - now.away) : 0;
-  return held + nod(now);
+  return now.calm ? held : held + nod(now);
 }
 
 function nod({ warning, warned, kind, age, readAge, landed, soon }) {
@@ -607,7 +747,8 @@ function nod({ warning, warned, kind, age, readAge, landed, soon }) {
   return soon < 0.14 ? -8 * (1 - soon / 0.14) : 0;
 }
 
-function pupil({ warning, warned, kind, age }) {
+function pupil({ calm, warning, warned, kind, age }) {
+  if (warning && calm) return 20;
   if (warning) return between(27, 17, overshoot(warned, 0, 0.14, 2));
   if (kind !== 'none' && age < 0.3) return between(35, 27, arrive(age, 0.05, 0.3));
   return 27;
@@ -635,7 +776,8 @@ function gaze(now) {
 }
 
 function whereHeLooks(now) {
-  const { mind, warned, kind, age, landed, place } = now;
+  const { calm, mind, warned, kind, age, landed, place } = now;
+  if (calm && mind && !mind.sure) return onStage(mind.middle.stop, now);
   if (mind?.sure) return between(place, onStage(mind.aim, now), arrive(warned, 0, 0.09));
   if (mind) {
     // Here? Or there? Or there?
@@ -699,21 +841,22 @@ function pictureInMind({ mind, reads }) {
 }
 
 function standUpAtHisAim(now) {
-  const { mind, warned } = now;
+  const { calm, mind, warned } = now;
   const size = 1 + 0.05 * swell(warned - numbers.wait / 2, 0.16);
   pen.translate(onStage(mind.aim, now), 736);
-  pen.scale(size, size * overshoot(warned, 0, 0.17, 2));
+  if (!calm) pen.scale(size, size * overshoot(warned, 0, 0.17, 2));
 }
 
 /** He can't decide: an empty window at each place. When he gives up they drop, from 0 to 1. */
 function threeWindows(shot, lookedAt, dropped, now) {
+  const { calm, clock } = now;
   byChance(shot).forEach((where, i) => {
-    const looked = i === lookedAt;
-    const trembles = Math.sin(34 * now.clock + 2 * i) * (looked ? 5 : 2);
+    const looked = i === lookedAt && !calm;
+    const trembles = calm ? 0 : Math.sin(34 * clock + 2 * i) * (looked ? 5 : 2);
     const x = onStage(shot.middle[where], now) + trembles;
     const bottom = 768 + 60 * dropped ** 2;
     if (looked) emptyWindow(x, bottom, 206, 276, 1.5);
-    else emptyWindow(x, bottom, 184, 256, 0.8 * (1 - dropped));
+    else emptyWindow(x, bottom, 184, 256, (calm ? 1 : 0.8) * (1 - dropped));
   });
 }
 
@@ -729,8 +872,8 @@ function emptyWindow(x, bottom, w, h, strength) {
 
 /** Where a test shot will land. There is no guess in it, so you may see it too. */
 function whiteCorners(now) {
-  const { warning, warned } = now;
-  const outside = 40 * (1 - overshoot(warned, 0, 0.18, 2));
+  const { calm, warning, warned } = now;
+  const outside = calm ? 0 : 40 * (1 - overshoot(warned, 0, 0.18, 2));
   const half = lifeWidth() / 2 - 6 + outside;
   const x = onStage(warning.aim, now);
   const top = 502 - outside;
@@ -747,7 +890,11 @@ function whiteCorner(x, y, armX, armY) {
   stroke(8, white);
 }
 
-function ringAtYourFeet({ place, left, warned }) {
+function ringAtYourFeet({ calm, place, left, warned }) {
+  if (calm) {
+    stillRing(place, left);
+    return;
+  }
   const w = 56 + 170 * left + 40 * fade(warned, 0.14);
   const wider = 9 * fade(warned, 0.18) + 5 * swell(warned - numbers.wait / 2, 0.16);
   oval(place, 746, w, 0.12 * w);
@@ -755,12 +902,29 @@ function ringAtYourFeet({ place, left, warned }) {
   stroke(9 + wider, red);
 }
 
+/** It doesn't get smaller. Instead it runs out clockwise, like the one around his lens. */
+function stillRing(place, left) {
+  oval(place, 746, 120, 14.4);
+  stroke(20, ink);
+  stroke(9, '#FFC9C9');
+  pen.beginPath();
+  pen.ellipse(place, 746, 120, 14.4, 0, -Math.PI / 2, (2 * left - 0.5) * Math.PI);
+  stroke(9, red, 'butt');
+}
+
 // ---- The picture he took ----
 
 /** It hangs in the air where he shot, and then it flies to the line. */
 function pictureHeTook(now) {
-  const { landed, kind, age, forLine } = now;
+  const { calm, landed, kind, age, forLine } = now;
   const life = lifeWidth();
+  if (calm) {
+    pen.save();
+    pen.translate(onStage(landed.shot.aim, now), 824 - life * photoShape / 2);
+    photo(landed.picture, life, life);
+    pen.restore();
+    return;
+  }
   const missed = kind === 'unread';
   const flown = glide(age, landed.leaves, landed.leaves + flightTime);
 
@@ -802,16 +966,17 @@ function turnInFlight([fromX], [toX], flown) {
 
 /** A READ: he grabs it with both hands, holds it up, and things are slapped on. Then it flies to the line. */
 function pictureHeHoldsUp(now) {
-  const { landed, age, readAge, up, away } = now;
+  const { calm, landed, age, readAge, up, away } = now;
   const { x, y, w, turn } = placeOfTheRead(now);
-  const holds = readAge >= 0.06 && away <= 0;
-  const held = { left: x - w / 2 - 1, right: x + w / 2 + 1, y, rise: rise(now), reach: arrive(readAge, 0.05, 0.11) };
+  const holds = (calm ? up > 0 : readAge >= 0.06) && away <= 0;
+  const reach = calm ? 1 : arrive(readAge, 0.05, 0.11);
+  const held = { left: x - w / 2 - 1, right: x + w / 2 + 1, y, rise: rise(now), reach };
   if (holds) arms(held);
   pen.save();
   pen.translate(x, y);
   if (up <= 0) {
     photo(landed.picture, heldWidth, w);
-    whiteOfHisFlash(age);
+    if (!calm) whiteOfHisFlash(age);
   } else {
     pen.rotate(turn);
     photo(landed.picture, heldWidth, w);
@@ -823,10 +988,14 @@ function pictureHeHoldsUp(now) {
 }
 
 function placeOfTheRead(now) {
-  const { landed, forLine, readAge, up, away } = now;
+  const { calm, landed, forLine, readAge, up, away } = now;
   const life = lifeWidth();
-  const taken = [onStage(landed.shot.aim, now), 824 - (forLine ? 88 : 0) - life * photoShape / 2];
+  const taken = [onStage(landed.shot.aim, now), 824 - (forLine && !calm ? 88 : 0) - life * photoShape / 2];
   const heldUp = [800, 574];
+  if (calm) {
+    const [x, y] = up ? heldUp : taken;
+    return { x, y, w: up ? heldWidth : life, turn: 0 };
+  }
   const turn = -0.03 * up * (1 - away) - 0.06 * swell(readAge - 0.09, 0.3);
   if (away > 0) {
     const to = onPeg(landed.peg, now);
@@ -851,14 +1020,15 @@ function howEarly({ pause }) {
 }
 
 /** Everything that stands on a READ, placed for a photo in the size he holds up, from its middle. */
-function slappedOn({ landed, readAge, pace }) {
+function slappedOn({ calm, landed, readAge, pace }) {
   const { shot, again } = landed;
   const early = howEarly(landed);
   const bottom = heldWidth * photoShape / 2;
+  const size = (since, large) => slapped(since, calm ? 1 : large);
   digits(`${(numbers.wait / pace).toFixed(1)} SEC EARLY`, 196, 180, 28);
-  tape('READ', -206, bottom - 80, 54, i => slapped(readAge - (0.33 + 0.03 * i) * early, 1.9));
-  wordsSlappedOn(whatYouDid(shot), bottom - (again ? 54 : 38), slapped(readAge - 0.45 * early, 1.4));
-  if (again) wordsSlappedOn('Again.', bottom - 20, slapped(readAge - 0.6 * early, 2.2));
+  tape('READ', -206, bottom - 80, 54, i => size(readAge - (0.33 + 0.03 * i) * early, 1.9));
+  wordsSlappedOn(whatYouDid(shot), bottom - (again ? 54 : 38), size(readAge - 0.45 * early, 1.4));
+  if (again) wordsSlappedOn('Again.', bottom - 20, size(readAge - 0.6 * early, 2.2));
 }
 
 /** The size of something that is being slapped on: 0 before, then large, then 1. */
@@ -881,8 +1051,8 @@ function whatYouDid(shot) {
 // ---- You ----
 
 function you(now) {
-  const { run, landed, kind, age, place, clock, turns, running, stride, warning } = now;
-  const missed = kind === 'unread';
+  const { calm, run, landed, kind, age, place, clock, turns, running, stride, warning } = now;
+  const missed = kind === 'unread' && !calm;
   const sinceTurn = clock - turns.at(-1).at;
   const jump = missed ? 44 * swell(age, landed.pause) : 0;
   yourShadow(place, jump);
@@ -892,7 +1062,7 @@ function you(now) {
   // Squashed by every turn and by the landing after a jump.
   const squash = 0.13 * (1 - share(sinceTurn, 0, 0.16))
     + (missed ? 0.16 * fade(age - landed.pause, 0.16) - 0.07 * swell(age, 0.2) : 0);
-  const comesBack = kind === 'read' ? overshoot(age, landed.pause, landed.pause + flightTime, 2.2) : 1;
+  const comesBack = kind === 'read' && !calm ? overshoot(age, landed.pause, landed.pause + flightTime, 2.2) : 1;
   pen.save();
   pen.translate(place, ground - jump);
   pen.scale(1.8 * (1 + squash) * run.dir, 1.8 * (1 - squash) * between(0.4, 1, comesBack));
@@ -902,7 +1072,7 @@ function you(now) {
     up: overshoot(sinceTurn, 0, 0.16, 2),
 
     // He leans back into the skid.
-    sway: 0.035 * Math.sin(2.4 * clock) + 0.22 * run.speed * run.dir / numbers.speed,
+    sway: calm ? 0 : 0.035 * Math.sin(2.4 * clock) + 0.22 * run.speed * run.dir / numbers.speed,
     face: yourFace(now),
     look: warning ? upToHisLens(place, run.dir) : undefined,
   }, yourColours());
@@ -964,7 +1134,9 @@ function whatFlies({ landed, age, place }) {
 // ---- Words and numbers ----
 
 /** What you got and what he had thought, beside you and never over his picture. */
-function pointsAndThought({ landed, age, soon, place }) {
+function pointsAndThought({ calm, landed, age, soon, place }) {
+  if (calm && age >= 0.8) return;
+  const came = calm ? longTime : age;
   const { shot, room } = landed;
   const points = `+${shot.points}`;
   const sentence = thought(shot);
@@ -975,8 +1147,8 @@ function pointsAndThought({ landed, age, soon, place }) {
   pen.save();
   pen.globalAlpha = 1 - gone;
   pen.translate(0, -40 * gone);
-  outlinedWords(sentence, x - room * 30 * (1 - arrive(age, 0.02, 0.14)), 650, 40);
-  growAround(x, 596, overshoot(age, 0, 0.15, 2.6));
+  outlinedWords(sentence, x - room * 30 * (1 - arrive(came, 0.02, 0.14)), 650, 40);
+  growAround(x, 596, overshoot(came, 0, 0.15, 2.6));
   outlinedWords(points, x, 596, size);
   pen.restore();
 }
@@ -989,9 +1161,10 @@ function thought(shot) {
 }
 
 function hisSign(now) {
-  const { sign: { lines, came, gone }, clock, digit } = now;
+  const { calm, sign: { lines, came, gone }, clock, digit } = now;
   if (!lines) return;
-  const open = clock < gone ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(clock - gone, 0, 0.12);
+  const moves = clock < gone ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(clock - gone, 0, 0.12);
+  const open = calm ? Number(clock < gone) : moves;
   const forDigit = digit ? 120 : 0;
   const w = Math.max(...lines.map(line => widthOf(line, 44))) + 136 + forDigit;
   const h = 52 + 54 * lines.length;
@@ -1004,9 +1177,10 @@ function hisSign(now) {
 
 /** The line sees only the digit. The 1 stays on the sign while it closes. */
 function hisSignForTheLine(now) {
-  const { sign: { lines, came }, clock, run, digit } = now;
+  const { calm, sign: { lines, came }, clock, run, digit } = now;
   if (!lines) return;
-  const open = digit ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(run.time, 0, 0.12);
+  const moves = digit ? overshoot(clock - came, 0, 0.24, 0.9) : 1 - glide(run.time, 0, 0.12);
+  const open = calm ? Number(digit > 0) : moves;
   const shown = digit || 1;
   const h = 168;
   const y = 334;
@@ -1015,8 +1189,8 @@ function hisSignForTheLine(now) {
   });
 }
 
-function digitOfTheCount({ digit, run, start }, x, y, h) {
-  const since = run.time - start * digit / 3;
+function digitOfTheCount({ calm, digit, run, start }, x, y, h) {
+  const since = calm ? longTime : run.time - start * digit / 3;
   tape(String(digit), x, y, h, () => between(1.7, 1, arrive(since, 0, 0.16)));
 }
 
@@ -1040,9 +1214,9 @@ function pullOpen({ w, h, y, hands = y + h / 2, open, rise }, writeOnIt) {
   gloves(held);
 }
 
-function pointsAtTheEdge({ points, pointsAt, clock }) {
+function pointsAtTheEdge({ calm, points, pointsAt, clock }) {
   pen.save();
-  growAround(80, 884, 1 + 0.2 * swell(clock - pointsAt, 0.26));
+  growAround(80, 884, calm ? 1 : 1 + 0.2 * swell(clock - pointsAt, 0.26));
   words(Math.round(points).toLocaleString('en-US'), 80, 884, 62, white);
   pen.restore();
 }
@@ -1057,13 +1231,23 @@ function timeAtTheEdge({ run }) {
   }
 }
 
-function wordsForTheLine({ run, landed, kind, age, readAge }) {
+/** Nobody has points or time in the show, and everybody can read what this is and how to play it. */
+function lowerEdgeOfTheShow({ running, dir }, { side, touch }) {
+  tape('UNREADABLE', 80, 842, 42, undefined, white);
+  if (side === 'line') words("Who's next?", 1520, 880, 60, white, 'right');
+  else if (touch) words('Hold left or right', 1520, 880, 40, white, 'right');
+  else drawKeys('Press ◀ or ▶', 1520, 872, 40, running ? dir : 0, 'right');
+}
+
+/** In the show whoever stands in front of the player's window is the next player, and not in the line. */
+function wordsForTheLine({ calm, run, landed, kind, age, readAge }, show) {
   if (run.shots.length < numbers.tests) {
     words('Warm-up', 80, 262, 46, white);
     return;
   }
-  words('You see his guess.', 1520, 262, 46, white, 'right');
-  words("The player can't.", 1520, 318, 46, white, 'right');
+  const forThePlayer = ['The crowd sees', 'his guess.', "You won't."];
+  const lines = show?.side === 'player' ? forThePlayer : ['You see his guess.', "The player can't."];
+  lines.forEach((line, i) => words(line, 1520, 262 + 56 * i, 46, white, 'right'));
 
   // A READ counts only when the word is on the picture.
   const read = kind === 'read';
@@ -1073,8 +1257,9 @@ function wordsForTheLine({ run, landed, kind, age, readAge }) {
   if (!sure.length) return;
   const right = sure.filter(({ hit }) => hit).length;
   const larger = landed?.shot.sure ? 0.15 * swell(age, 0.3) : 0;
+  const grows = read ? 0.45 * swell(readAge - 0.33, 0.3) : larger;
   pen.save();
-  growAround(80, 336, 1 + (read ? 0.45 * swell(readAge - 0.33, 0.3) : larger));
+  growAround(80, 336, calm ? 1 : 1 + grows);
   words(`${right} of ${sure.length}`, 80, 336, 76, white);
   pen.restore();
 }
@@ -1095,14 +1280,20 @@ const farRow = {
     [118, 250], [250, 360], [420, 270], [556, 340], [1010, 300], [1142, 380], [1290, 270], [1420, 350], [1590, 290],
   ],
 };
-const nearRow = { foot: 724, top: 40, opacity: 0.15, trees: [[40, 620], [338, 440], [1246, 470], [1548, 660]] };
+const nearRow = {
+  foot: 724,
+  top: 40,
+  opacity: 0.15,
+  trees: [[40, 620], [338, 440], [1246, 470], [1548, 660]],
+  front: true,
+};
 
 /** The front row jumps when he was sure and you got away. A new colour comes out of his lamp. */
-function forest({ sky, clock, far, kind, age, landed }) {
-  const jump = kind === 'unread' ? night.jump * swell(age, landed.pause) : 0;
+function forest({ sky, clock, far, kind, age, landed, calm }) {
+  const jump = kind === 'unread' && !calm ? night.jump * swell(age, landed.pause) : 0;
   const since = clock - sky.since;
   if (since >= 0.5) {
-    forestIn(sky.colour, far, jump);
+    forestIn(sky.colour, far, jump, calm);
     return;
   }
   forestIn(sky.before, far, jump);
@@ -1113,9 +1304,10 @@ function forest({ sky, clock, far, kind, age, landed }) {
   pen.restore();
 }
 
-function forestIn(colour, far, jump) {
+/** The back row seems further away because it moves only half as fast. With less motion both move as one. */
+function forestIn(colour, far, jump, calm) {
   pen.drawImage(sky(colour), 0, 0, wide, high);
-  rowOfTrees(farRow, far / 2, 0);
+  rowOfTrees(farRow, calm ? far : far / 2, 0);
   rowOfTrees(nearRow, far, jump);
   box(0, horizon, wide, high - horizon);
   fill(ink, 0.24);
@@ -1134,7 +1326,7 @@ function sky(colour) {
 }
 
 /** It has no ends: what sticks out on one side comes in on the other. */
-function rowOfTrees({ foot, top, opacity, trees }, moved, jump) {
+function rowOfTrees({ foot, top, opacity, trees, front }, moved, jump) {
   const h = 730 - top;
   const copy = kept(`trees ${top}`, wide, h, () => {
     pen.translate(0, -top);
@@ -1144,6 +1336,7 @@ function rowOfTrees({ foot, top, opacity, trees }, moved, jump) {
         night.tree(x + round, foot, height);
         fill(ink, opacity);
       }
+      if (front) night.aroundATree?.(x, foot, height, opacity);
     }
   });
 
@@ -1249,6 +1442,125 @@ function collar(colour) {
   stroke(3, colour, 'butt');
 }
 
+// ---- The night in the code ----
+
+/** How long the bars of each line are, in hundredths of the tree. */
+const code = [[5], [4, 9], [17], [5, 16], [12, 5, 6], [30], [6, 18], [21, 4, 8], [9, 27], [44], [7, 22, 6], [30, 18]];
+
+/** Adds a pine to the path that is made of indented lines. */
+function linesOfCode(x, y, height) {
+  const line = height / 13.2;
+  const gap = 2.2;
+  code.forEach((bars, i) => {
+    const whole = bars.reduce((sum, bar) => sum + bar, gap * (bars.length - 1));
+    let left = x - whole / 200 * height;
+    for (const bar of bars) {
+      pen.roundRect(left, y - height + line * i, bar / 100 * height, 0.4 * line, 0.2 * line);
+      left += (bar + gap) / 100 * height;
+    }
+  });
+  pen.rect(x - 0.02 * height, y - 1.1 * line, 0.04 * height, 1.1 * line);
+}
+
+/** One on each side of a tree, but only if both fit onto the stage. */
+function braces(x, y, height, opacity) {
+  if (x <= 0.4 * height || x >= wide - 0.4 * height) return;
+  for (const side of [-1, 1]) {
+    pen.save();
+    pen.globalAlpha = opacity;
+    pen.translate(x + 0.31 * height * side, y - 0.4 * height);
+    pen.scale(height / 140 * side, height / 140);
+    lineOfABrace();
+    stroke(9, ink);
+    pen.restore();
+  }
+}
+
+/** A closing one, 82 high, its middle at (0, 0). In a mirror it opens. */
+function lineOfABrace() {
+  pen.beginPath();
+  pen.moveTo(-9, -41);
+  pen.bezierCurveTo(4, -41, 1, -28, 1, -18);
+  pen.bezierCurveTo(1, -7, 4, -2, 11, 0);
+  pen.bezierCurveTo(4, 2, 1, 7, 1, 18);
+  pen.bezierCurveTo(1, 28, 4, 41, -9, 41);
+}
+
+/** What you hold up, and your hand over it, in Bigfoot's units. */
+function brace(side, { fur, skin, cloth: [colour] }) {
+  pen.save();
+  pen.translate(41 * side, -86);
+  pen.scale(side, 1);
+  lineOfABrace();
+  stroke(13, fur);
+  stroke(7.6, colour);
+  pen.restore();
+  disc(37 * side, -100, 7, fur);
+  disc(37 * side, -100, 5.2, skin);
+}
+
+/** What everybody wears at a conference for developers, in Bigfoot's units. `turn` is how far the card swings. */
+function badge(sleeves, { fur, cloth: [cord, card] }, turn) {
+  lineThrough([-15, -80], [0, -60], [15, -80]);
+  stroke(7.6, fur);
+  stroke(4.8, cord);
+  pen.save();
+  pen.translate(0, -61);
+  pen.rotate(turn);
+  box(-12.5, 0, 25, 29, 2);
+  fill(card);
+  stroke(2, fur);
+  photoOnTheBadge();
+  lineThrough([-6.5, 25], [6.5, 25]);
+  stroke(2, fur, 'butt');
+  pen.restore();
+}
+
+/** Blurry, as on any photo of you. */
+function photoOnTheBadge() {
+  pen.save();
+  box(-9.5, 3, 19, 18);
+  fill('#C9C8C4');
+  pen.clip();
+  for (let i = -3; i <= 3; i++) {
+    const moved = 1.4 * i;
+    const figure = [[0, 5], [3, 9.5], [6.5, 14], [7, 21], [-7, 21], [-6.5, 14], [-3, 9.5]];
+    polygon(...figure.map(([x, y]) => [x + moved, y]));
+    fill('#232124', 0.2);
+  }
+  pen.restore();
+}
+
+// ---- The night in the woods ----
+
+/** Adds a pine to the path. Both sides are the same. */
+function pine(x, y, height) {
+  const branches = [1, 2, 3].flatMap(i => [[0.05 + 0.045 * i, -1 + 0.215 * i], [0.03 * i, -1 + 0.2 * i]]);
+  const right = [...branches, [0.23, -0.14], [0.025, -0.13], [0.025, 0]];
+  const left = right.map(([sideways, up]) => [-sideways, up]).reverse();
+  pen.moveTo(x, y - height);
+  for (const [sideways, up] of [...right, ...left]) pen.lineTo(x + sideways * height, y + up * height);
+  pen.closePath();
+}
+
+/** What you hold up, in Bigfoot's units, so that he takes you for a tree. */
+function twig(side, { fur, cloth: [green] }) {
+  pen.save();
+  pen.translate(37 * side, -103);
+  pen.rotate(0.16 * side);
+  lineThrough([0, 5], [0, -18]);
+  stroke(3, fur);
+  for (const [x, y, turn] of [[-7, -6, -0.9], [7, -10, 0.9], [-5, -17, -0.5], [5, -20, 0.5]]) {
+    pen.save();
+    pen.translate(x, y);
+    pen.rotate(turn);
+    oval(0, 0, 4.4, 8);
+    fill(green);
+    pen.restore();
+  }
+  pen.restore();
+}
+
 // ---- Photos ----
 
 /** A photo with its shadow, its middle at (0, 0). It is kept in the size in which it's mostly seen. */
@@ -1285,9 +1597,10 @@ function card(picture, w, h) {
   pen.restore();
   box(border, border + innerHeight, innerWidth, strip);
   fill('#1B1A1D');
-  if (!picture.words) return;
-  const size = fitting(picture.words, foot * (strip ? 0.84 : 1.1), 0.96 * innerWidth);
-  words(picture.words, w / 2, h - 0.27 * foot, size, ink, 'center');
+  const text = picture.words ?? night.years[picture.old];
+  if (!text) return;
+  const size = fitting(text, foot * (strip ? 0.84 : 1.1), 0.96 * innerWidth);
+  words(text, w / 2, h - 0.27 * foot, size, ink, 'center');
 }
 
 function greyForest(w, h) {
@@ -1357,7 +1670,7 @@ function photoOnPeg({ x, picture, arrives, before }, i, now) {
   const hangs = since >= 0 ? picture : before;
   if (!hangs) return;
   const y = stringAt(x, now);
-  const swinging = since >= 0 && since < 1.5 ? Math.sin(14 * since) * 0.22 * Math.exp(-4.5 * since) : 0;
+  const swinging = since >= 0 && since < 1.5 && !now.calm ? Math.sin(14 * since) * 0.22 * Math.exp(-4.5 * since) : 0;
   pen.save();
   pen.translate(x, y);
   pen.rotate((37 * i % 7 - 3) * 0.02 + swinging);
@@ -1590,7 +1903,8 @@ function runningBigfoot(stride = Math.PI / 2, colours) {
   const elbow = swing([22, -68], fore, 23.3);
   arm([[22, -68], elbow, swing(elbow, 0.63 - 0.07 * Math.sin(stride), 19)], colours);
   if (!colours.cloth) return;
-  night.wear([[-20, back], [20, fore]].map(([x, angle]) => [[x, -70], swing([x, -70], angle, 16)]), colours);
+  const sleeves = [[-20, back], [20, fore]].map(([x, angle]) => [[x, -70], swing([x, -70], angle, 16)]);
+  night.wear?.(sleeves, colours, 0.3 + 0.12 * Math.sin(stride));
 }
 
 /** `up` is how far he holds up what the night gives him. */
@@ -1602,7 +1916,7 @@ function standingBigfoot(sway = 0, up = 1, colours) {
   leanAboveTheLegs(sway);
   body(colours);
   for (const side of [-1, 1]) raisedArm(side, up, colours);
-  night.wear([-1, 1].map(side => [[21 * side, -70], [34 * side, between(-60, -78, up)]]), colours);
+  night.wear?.([-1, 1].map(side => [[21 * side, -70], [34 * side, between(-60, -78, up)]]), colours, 0.04);
 }
 
 function leanAboveTheLegs(lean) {
@@ -1794,7 +2108,7 @@ const strips = {
  * A word in letters of tape, `h` high, its upper left corner at x and y. `sizeOf` can give each letter a size of its
  * own while it is being taped on, and 0 means that it isn't there yet.
  */
-export function tape(word, x, y, h, sizeOf = () => 1) {
+export function tape(word, x, y, h, sizeOf = () => 1, colour = ink) {
   const grid = h / 6;
   const torn = tornNumbers();
   for (const [i, letter] of [...word].entries()) {
@@ -1802,16 +2116,17 @@ export function tape(word, x, y, h, sizeOf = () => 1) {
     growAround(x + 2 * grid, y + 3 * grid, sizeOf(i));
     for (const strip of strips[letter]?.split(' ') ?? []) {
       const [fromX, fromY, toX, toY] = strip.match(/\d/g).map(Number);
-      stripOfTape([x + fromX * grid, y + fromY * grid], [x + toX * grid, y + toY * grid], 1.16 * grid, torn);
+      stripOfTape([x + fromX * grid, y + fromY * grid], [x + toX * grid, y + toY * grid], 1.16 * grid, torn, colour);
     }
     pen.restore();
     x += (letter === ' ' ? 2.6 : 4) * grid + 1.75 * grid;
   }
 }
 
-/** Without the gap after its last letter. */
+/** Without the gap after its last letter. A space is narrower than a letter. */
 function widthOfTape(word, h) {
-  return (5.75 * word.length - 1.75) * h / 6;
+  const spaces = word.split(' ').length - 1;
+  return (5.75 * word.length - 1.4 * spaces - 1.75) * h / 6;
 }
 
 /** The same numbers between 0 and 1 for every word, or the torn ends would flicker. */
@@ -1824,7 +2139,7 @@ function tornNumbers() {
 }
 
 /** One strip. It never lies quite straight, and both of its ends are torn. */
-function stripOfTape(from, to, thick, torn) {
+function stripOfTape(from, to, thick, torn, colour) {
   const [alongX, alongY] = [to[0] - from[0], to[1] - from[1]];
   const half = (Math.hypot(alongX, alongY) + 0.9 * thick) / 2;
   pen.save();
@@ -1838,7 +2153,7 @@ function stripOfTape(from, to, thick, torn) {
     points.push([-half - (fifth % 2 ? -0.12 : 0.02) * thick * (1 + torn()), (fifth / 5 - 0.5) * thick]);
   }
   polygon(...points);
-  fill(ink);
+  fill(colour);
   pen.restore();
 }
 
